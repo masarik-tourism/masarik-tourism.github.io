@@ -30,17 +30,43 @@ export interface UnifiedStaffAuditItem {
   timestamp: string;
 }
 
+export interface StaffRadarScores {
+  responseSpeed: number;
+  docQuality: number;
+  onTimeCompletion: number;
+  completionVolume: number;
+  followUpEngagement: number;
+  overall: number;
+}
+
+export type StaffStrengthKey =
+  | 'responseSpeed'
+  | 'docQuality'
+  | 'onTimeCompletion'
+  | 'completionVolume'
+  | 'followUpEngagement';
+
+export interface StaffStrengthHighlight {
+  key: StaffStrengthKey;
+  labelAr: string;
+  labelEn: string;
+  score: number;
+}
+
 export interface StaffPerformanceMetric {
   staffKey: string;
   staffName: string;
   role: 'super_admin' | 'sub_admin' | 'archive';
   permissions: AdminPermission[];
   completedOrdersCount: number;
+  onTimeOrdersCount: number;
+  onTimeCompletionRate: number | null;
   completedOrderPhones: string[];
   deliverablesIssuedCount: number;
   docReviewsCount: number;
   docApprovalsCount: number;
   docRejectionsCount: number;
+  docQualityRate: number | null;
   stageUpdatesCount: number;
   accountVerificationsCount: number;
   chatRepliesCount: number;
@@ -51,14 +77,18 @@ export interface StaffPerformanceMetric {
   fastestResponseMinutes: number | null;
   responseSamplesCount: number;
   lastActivityAt: string | null;
+  radarScores: StaffRadarScores;
+  topStrength: StaffStrengthHighlight;
 }
 
 export interface StaffPerformanceSummary {
   staffMetrics: StaffPerformanceMetric[];
   auditFeed: UnifiedStaffAuditItem[];
   totalCompletedOrders: number;
+  totalOnTimeOrders: number;
   totalAuditEvents: number;
   teamAvgResponseMinutes: number | null;
+  teamRadarAverages: StaffRadarScores;
   topPerformerName: string | null;
   fastestResponderName: string | null;
 }
@@ -162,12 +192,107 @@ function getDocumentAuditActionLabels(
   return { ar: 'استلام ومراجعة مستند', en: 'Reviewed Document' };
 }
 
+const ON_TIME_SLA_HOURS = 72;
+
+export function isOrderCompletedOnTime(
+  tr: TravelerProfile,
+  completionIso?: string | null
+): boolean {
+  if (tr.clientTier === 'delayed') return false;
+
+  const endIso =
+    completionIso ||
+    tr.completedAt ||
+    (Array.isArray(tr.issuedDocuments) && tr.issuedDocuments[0]?.issuedAt) ||
+    tr.updatedAt ||
+    '';
+  const endMs = Date.parse(endIso);
+
+  // 1. If a scheduled appointment exists (Tasheer / GAMCA), completing on or before appointment day is on-time
+  const apptDateRaw = String(tr.appointmentDetails?.appointmentDate || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(apptDateRaw) && Number.isFinite(endMs)) {
+    const apptDeadlineMs = Date.parse(`${apptDateRaw}T23:59:59.999Z`);
+    if (Number.isFinite(apptDeadlineMs)) {
+      return endMs <= apptDeadlineMs;
+    }
+  }
+
+  // 2. Otherwise compare completion timestamp against order start (first order_opened or createdAt) within 72h SLA
+  const orderEntries = Array.isArray(tr.orderAuditLog) ? tr.orderAuditLog : [];
+  const openedEntry = [...orderEntries]
+    .filter((e) => e.action === 'order_opened')
+    .sort((a, b) => Date.parse(a.timestamp || '') - Date.parse(b.timestamp || ''))[0];
+  const startMs = Date.parse(openedEntry?.timestamp || tr.createdAt || '');
+
+  if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+    return endMs - startMs <= ON_TIME_SLA_HOURS * 3_600_000;
+  }
+
+  return true;
+}
+
+export function computeResponseSpeedScore(avgResponseMinutes: number | null): number {
+  if (avgResponseMinutes === null || !Number.isFinite(avgResponseMinutes)) return 0;
+  const clampedMin = Math.max(1, avgResponseMinutes);
+  const rawScore = 100 - Math.log2(Math.max(1, clampedMin / 5)) * 13;
+  return Math.round(Math.max(20, Math.min(100, rawScore)));
+}
+
+const STRENGTH_AXIS_META: Record<
+  StaffStrengthKey,
+  { ar: string; en: string }
+> = {
+  responseSpeed: { ar: 'سرعة الرد والاستجابة', en: 'Response Speed' },
+  docQuality: { ar: 'جودة مراجعة المستندات', en: 'Document Quality' },
+  onTimeCompletion: { ar: 'الالتزام بالوقت المحدد', en: 'On-Time Delivery' },
+  completionVolume: { ar: 'حجم الطلبات المنجزة', en: 'Completion Volume' },
+  followUpEngagement: { ar: 'المتابعة والتفاعل', en: 'Follow-up & Chat' },
+};
+
+export interface StaffRadarChartDatum {
+  axisKey: StaffStrengthKey;
+  subject: string;
+  employee: number;
+  teamAverage: number;
+  fullMark: number;
+}
+
+export function buildStaffRadarChartData(
+  staff: StaffPerformanceMetric,
+  teamAverage?: StaffRadarScores,
+  lang: 'ar' | 'en' = 'ar'
+): StaffRadarChartDatum[] {
+  const avg = teamAverage || {
+    responseSpeed: 0,
+    docQuality: 0,
+    onTimeCompletion: 0,
+    completionVolume: 0,
+    followUpEngagement: 0,
+    overall: 0,
+  };
+  const keys: StaffStrengthKey[] = [
+    'responseSpeed',
+    'docQuality',
+    'onTimeCompletion',
+    'completionVolume',
+    'followUpEngagement',
+  ];
+  return keys.map((key) => ({
+    axisKey: key,
+    subject: lang === 'en' ? STRENGTH_AXIS_META[key].en : STRENGTH_AXIS_META[key].ar,
+    employee: staff.radarScores[key],
+    teamAverage: avg[key],
+    fullMark: 100,
+  }));
+}
+
 interface MutableStaffAccumulator {
   staffKey: string;
   staffName: string;
   role: 'super_admin' | 'sub_admin' | 'archive';
   permissions: AdminPermission[];
   completedOrderPhones: Set<string>;
+  completedOnTimePhones: Set<string>;
   deliverablesIssuedCount: number;
   docReviewsCount: number;
   docApprovalsCount: number;
@@ -223,6 +348,7 @@ export function buildStaffPerformanceSummary(params: {
       role: resolvedRole,
       permissions: permissions ? [...permissions] : [],
       completedOrderPhones: new Set<string>(),
+      completedOnTimePhones: new Set<string>(),
       deliverablesIssuedCount: 0,
       docReviewsCount: 0,
       docApprovalsCount: 0,
@@ -367,12 +493,18 @@ export function buildStaffPerformanceSummary(params: {
       if (oEntry.action === 'deliverable_issued') {
         acc.deliverablesIssuedCount += 1;
         acc.completedOrderPhones.add(tr.phone);
+        if (isOrderCompletedOnTime(tr, oEntry.timestamp)) {
+          acc.completedOnTimePhones.add(tr.phone);
+        }
         attributedCompletionPhones.add(tr.phone);
         recordedDeliverableKeys.add(
           `${tr.phone}|${acc.staffKey}|${String(oEntry.timestamp).slice(0, 19)}`
         );
       } else if (oEntry.action === 'order_completed') {
         acc.completedOrderPhones.add(tr.phone);
+        if (isOrderCompletedOnTime(tr, oEntry.timestamp)) {
+          acc.completedOnTimePhones.add(tr.phone);
+        }
         attributedCompletionPhones.add(tr.phone);
       } else if (oEntry.action === 'stage_updated' || oEntry.action === 'order_opened') {
         acc.stageUpdatesCount += 1;
@@ -418,6 +550,9 @@ export function buildStaffPerformanceSummary(params: {
       acc.deliverablesIssuedCount += 1;
       acc.auditEventsCount += 1;
       acc.completedOrderPhones.add(tr.phone);
+      if (isOrderCompletedOnTime(tr, del.issuedAt)) {
+        acc.completedOnTimePhones.add(tr.phone);
+      }
       attributedCompletionPhones.add(tr.phone);
       touchActivity(acc, del.issuedAt);
 
@@ -454,6 +589,9 @@ export function buildStaffPerformanceSummary(params: {
         const acc = ensureStaff(fallbackActor);
         if (acc) {
           acc.completedOrderPhones.add(tr.phone);
+          if (isOrderCompletedOnTime(tr, completionTs)) {
+            acc.completedOnTimePhones.add(tr.phone);
+          }
           attributedCompletionPhones.add(tr.phone);
           touchActivity(acc, completionTs);
         }
@@ -503,39 +641,121 @@ export function buildStaffPerformanceSummary(params: {
     return Math.round((sum / nums.length) * 10) / 10;
   };
 
-  const staffMetrics: StaffPerformanceMetric[] = Array.from(staffMap.values())
-    .filter(
-      (acc) =>
-        acc.role !== 'archive' ||
-        acc.completedOrderPhones.size > 0 ||
-        acc.auditEventsCount > 0 ||
-        acc.chatRepliesCount > 0
-    )
+  const activeAccumulators = Array.from(staffMap.values()).filter(
+    (acc) =>
+      acc.role !== 'archive' ||
+      acc.completedOrderPhones.size > 0 ||
+      acc.auditEventsCount > 0 ||
+      acc.chatRepliesCount > 0
+  );
+
+  const maxCompletedAcrossTeam = Math.max(
+    1,
+    ...activeAccumulators.map((acc) => acc.completedOrderPhones.size)
+  );
+  const engagementValueOf = (acc: MutableStaffAccumulator) =>
+    acc.chatRepliesCount * 2 +
+    acc.stageUpdatesCount +
+    acc.docReviewsCount +
+    acc.accountVerificationsCount;
+  const maxEngagementAcrossTeam = Math.max(
+    1,
+    ...activeAccumulators.map(engagementValueOf)
+  );
+
+  const staffMetrics: StaffPerformanceMetric[] = activeAccumulators
     .map((acc) => {
       const combinedSamples = [...acc.chatResponseSamples, ...acc.auditResponseSamples];
       const fastest =
         combinedSamples.length > 0 ? Math.min(...combinedSamples) : null;
+      const avgResponseMinutes = avgOf(combinedSamples);
+
+      const completedCount = acc.completedOrderPhones.size;
+      const onTimeOrdersCount = acc.completedOnTimePhones.size;
+      const onTimeCompletionRate =
+        completedCount > 0
+          ? Math.round((onTimeOrdersCount / completedCount) * 100)
+          : null;
+
+      const reviewedDecisions = acc.docApprovalsCount + acc.docRejectionsCount;
+      const docQualityRate =
+        reviewedDecisions > 0
+          ? Math.round((acc.docApprovalsCount / reviewedDecisions) * 100)
+          : acc.docReviewsCount > 0 || acc.deliverablesIssuedCount > 0
+          ? 85
+          : null;
+
+      const responseSpeed = computeResponseSpeedScore(avgResponseMinutes);
+      const docQuality = docQualityRate ?? 0;
+      const onTimeCompletion = onTimeCompletionRate ?? 0;
+      const completionVolume =
+        completedCount > 0
+          ? Math.round((completedCount / maxCompletedAcrossTeam) * 100)
+          : 0;
+      const rawEngagement = engagementValueOf(acc);
+      const followUpEngagement =
+        rawEngagement > 0
+          ? Math.min(100, Math.round((rawEngagement / maxEngagementAcrossTeam) * 100))
+          : 0;
+
+      const overall = Math.round(
+        (responseSpeed +
+          docQuality +
+          onTimeCompletion +
+          completionVolume +
+          followUpEngagement) /
+          5
+      );
+
+      const radarScores: StaffRadarScores = {
+        responseSpeed,
+        docQuality,
+        onTimeCompletion,
+        completionVolume,
+        followUpEngagement,
+        overall,
+      };
+
+      const strengthCandidates: { key: StaffStrengthKey; score: number }[] = [
+        { key: 'onTimeCompletion', score: onTimeCompletion },
+        { key: 'responseSpeed', score: responseSpeed },
+        { key: 'docQuality', score: docQuality },
+        { key: 'completionVolume', score: completionVolume },
+        { key: 'followUpEngagement', score: followUpEngagement },
+      ];
+      const bestAxis = strengthCandidates.sort((a, b) => b.score - a.score)[0];
+
       return {
         staffKey: acc.staffKey,
         staffName: acc.staffName,
         role: acc.role,
         permissions: acc.permissions,
-        completedOrdersCount: acc.completedOrderPhones.size,
+        completedOrdersCount: completedCount,
+        onTimeOrdersCount,
+        onTimeCompletionRate,
         completedOrderPhones: Array.from(acc.completedOrderPhones),
         deliverablesIssuedCount: acc.deliverablesIssuedCount,
         docReviewsCount: acc.docReviewsCount,
         docApprovalsCount: acc.docApprovalsCount,
         docRejectionsCount: acc.docRejectionsCount,
+        docQualityRate,
         stageUpdatesCount: acc.stageUpdatesCount,
         accountVerificationsCount: acc.accountVerificationsCount,
         chatRepliesCount: acc.chatRepliesCount,
         auditEventsCount: acc.auditEventsCount,
-        avgResponseMinutes: avgOf(combinedSamples),
+        avgResponseMinutes,
         avgAuditResponseMinutes: avgOf(acc.auditResponseSamples),
         avgChatResponseMinutes: avgOf(acc.chatResponseSamples),
         fastestResponseMinutes: fastest !== null ? Math.round(fastest * 10) / 10 : null,
         responseSamplesCount: combinedSamples.length,
         lastActivityAt: acc.lastActivityAt,
+        radarScores,
+        topStrength: {
+          key: bestAxis.key,
+          labelAr: STRENGTH_AXIS_META[bestAxis.key].ar,
+          labelEn: STRENGTH_AXIS_META[bestAxis.key].en,
+          score: bestAxis.score,
+        },
       };
     })
     .sort((a, b) => {
@@ -561,8 +781,32 @@ export function buildStaffPerformanceSummary(params: {
     (sum, s) => sum + s.completedOrdersCount,
     0
   );
+  const totalOnTimeOrders = staffMetrics.reduce(
+    (sum, s) => sum + s.onTimeOrdersCount,
+    0
+  );
   const totalAuditEvents = auditFeed.length;
   const teamAvgResponseMinutes = avgOf(allResponseSamples);
+
+  const nonArchiveWithActivity = staffMetrics.filter(
+    (s) =>
+      s.role !== 'archive' &&
+      (s.completedOrdersCount > 0 || s.auditEventsCount > 0 || s.chatRepliesCount > 0)
+  );
+  const avgAxis = (pick: (r: StaffRadarScores) => number) => {
+    if (nonArchiveWithActivity.length === 0) return 0;
+    const total = nonArchiveWithActivity.reduce((sum, s) => sum + pick(s.radarScores), 0);
+    return Math.round(total / nonArchiveWithActivity.length);
+  };
+
+  const teamRadarAverages: StaffRadarScores = {
+    responseSpeed: avgAxis((r) => r.responseSpeed),
+    docQuality: avgAxis((r) => r.docQuality),
+    onTimeCompletion: avgAxis((r) => r.onTimeCompletion),
+    completionVolume: avgAxis((r) => r.completionVolume),
+    followUpEngagement: avgAxis((r) => r.followUpEngagement),
+    overall: avgAxis((r) => r.overall),
+  };
 
   const topPerformer = staffMetrics.find((s) => s.completedOrdersCount > 0) || null;
   const fastestResponder =
@@ -575,8 +819,10 @@ export function buildStaffPerformanceSummary(params: {
     staffMetrics,
     auditFeed,
     totalCompletedOrders,
+    totalOnTimeOrders,
     totalAuditEvents,
     teamAvgResponseMinutes,
+    teamRadarAverages,
     topPerformerName: topPerformer?.staffName || null,
     fastestResponderName: fastestResponder?.staffName || null,
   };

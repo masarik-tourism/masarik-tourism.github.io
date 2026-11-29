@@ -4,6 +4,11 @@ import {
   BarChart,
   CartesianGrid,
   Legend,
+  PolarAngleAxis,
+  PolarGrid,
+  PolarRadiusAxis,
+  Radar,
+  RadarChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -17,7 +22,9 @@ import {
   FolderOpen,
   History,
   MessageCircle,
+  Radar as RadarIcon,
   ShieldCheck,
+  Sparkles,
   UserCheck,
   Zap,
 } from 'lucide-react';
@@ -26,6 +33,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import {
   StaffPeriodFilter,
   buildStaffPerformanceSummary,
+  buildStaffRadarChartData,
   formatResponseDuration,
 } from '../utils/staffPerformanceHelpers';
 
@@ -47,6 +55,8 @@ export const StaffPerformancePanel: React.FC<StaffPerformancePanelProps> = ({
   const { lang, dir, t } = useLanguage();
   const [period, setPeriod] = useState<StaffPeriodFilter>('all');
   const [selectedStaffKey, setSelectedStaffKey] = useState<string>('all');
+  const [radarStaffKey, setRadarStaffKey] = useState<string>('');
+  const [showTeamRadarOverlay, setShowTeamRadarOverlay] = useState<boolean>(true);
   const [feedSourceFilter, setFeedSourceFilter] = useState<'all' | 'order_audit' | 'document_audit'>('all');
 
   const summary = useMemo(
@@ -59,6 +69,26 @@ export const StaffPerformancePanel: React.FC<StaffPerformancePanelProps> = ({
       }),
     [travelers, subAdmins, chatMessagesByPhone, period]
   );
+
+  const radarTargetStaff = useMemo(() => {
+    const preferredKey =
+      selectedStaffKey !== 'all' ? selectedStaffKey : radarStaffKey;
+    return (
+      summary.staffMetrics.find((s) => s.staffKey === preferredKey) ||
+      summary.staffMetrics.find((s) => s.role !== 'archive') ||
+      summary.staffMetrics[0] ||
+      null
+    );
+  }, [summary.staffMetrics, selectedStaffKey, radarStaffKey]);
+
+  const radarChartData = useMemo(() => {
+    if (!radarTargetStaff) return [];
+    return buildStaffRadarChartData(
+      radarTargetStaff,
+      summary.teamRadarAverages,
+      lang
+    );
+  }, [radarTargetStaff, summary.teamRadarAverages, lang]);
 
   const chartData = useMemo(
     () =>
@@ -121,8 +151,8 @@ export const StaffPerformancePanel: React.FC<StaffPerformancePanelProps> = ({
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
               {t(
-                'قياس عدد الطلبات المنجزة، مراجعات المستندات، ومتوسط سرعة الاستجابة المرتبطة مباشرة بسجل التدقيق (Audit Log) والمحادثات.',
-                'Measures completed orders, document reviews, and average response speed linked directly with the Audit Log and Live Chat.'
+                'قياس عدد الطلبات المنجزة في الوقت المحدد، جودة المستندات، ومتوسط سرعة الاستجابة المرتبطة بسجل التدقيق والمحادثات.',
+                'Measures on-time completed orders, document review quality, and average response speed linked with Audit Log and Live Chat.'
               )}
             </p>
           </div>
@@ -177,8 +207,11 @@ export const StaffPerformancePanel: React.FC<StaffPerformancePanelProps> = ({
               {summary.totalCompletedOrders}
             </span>
             <span className="text-[11px] text-slate-500 mt-0.5 block truncate">
-              {summary.topPerformerName
-                ? t(`الأعلى إنجازاً: ${summary.topPerformerName}`, `Top: ${summary.topPerformerName}`)
+              {summary.totalCompletedOrders > 0
+                ? t(
+                    `في الوقت المحدد: ${summary.totalOnTimeOrders} · الأعلى: ${summary.topPerformerName || '—'}`,
+                    `On-Time: ${summary.totalOnTimeOrders} · Top: ${summary.topPerformerName || '—'}`
+                  )
                 : t('لا توجد طلبات منجزة بعد', 'No completed orders yet')}
             </span>
           </div>
@@ -240,6 +273,265 @@ export const StaffPerformancePanel: React.FC<StaffPerformancePanelProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Detailed Staff Radar Strengths Dashboard */}
+      {radarTargetStaff && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[#FAF8F2] border border-[#C6A052]/60 text-[#9E7B33] flex items-center justify-center shrink-0">
+                <RadarIcon className="w-4.5 h-4.5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-black text-[#0F2438]">
+                  {t(
+                    `تحليل نقاط القوة التفصيلي (Radar Chart): ${radarTargetStaff.staffName}`,
+                    `Employee Strengths Radar Profile: ${radarTargetStaff.staffName}`
+                  )}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {t(
+                    'مخطط خماسي المحاور يقيس سرعة الرد، جودة مراجعة المستندات، الإنجاز في الوقت المحدد، حجم المخرجات، والمتابعة.',
+                    '5-axis radar measuring response speed, document review quality, on-time delivery, volume, and engagement.'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-bold text-[#0F2438] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showTeamRadarOverlay}
+                  onChange={(e) => setShowTeamRadarOverlay(e.target.checked)}
+                  className="accent-[#0284C7] cursor-pointer"
+                />
+                <span>{t('مقارنة بمتوسط الفريق', 'Compare Team Avg')}</span>
+              </label>
+
+              <select
+                value={radarTargetStaff.staffKey}
+                onChange={(e) => {
+                  const key = e.target.value;
+                  setRadarStaffKey(key);
+                  if (selectedStaffKey !== 'all') {
+                    setSelectedStaffKey(key);
+                  }
+                }}
+                aria-label={t('اختيار موظف لعرض مخطط القوة', 'Select employee for radar chart')}
+                className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-black text-[#0F2438] focus:outline-none focus:ring-2 focus:ring-[#C6A052]"
+              >
+                {summary.staffMetrics.map((s) => (
+                  <option key={s.staffKey} value={s.staffKey}>
+                    {s.staffName} ({s.radarScores.overall}/100)
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Quick Staff Switcher Bar */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {summary.staffMetrics.map((s) => {
+              const isFocused = s.staffKey === radarTargetStaff.staffKey;
+              return (
+                <button
+                  key={s.staffKey}
+                  type="button"
+                  onClick={() => {
+                    setRadarStaffKey(s.staffKey);
+                    if (selectedStaffKey !== 'all') {
+                      setSelectedStaffKey(s.staffKey);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer border ${
+                    isFocused
+                      ? 'bg-[#0F2438] text-[#E5C887] border-[#C6A052]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>{s.staffName}</span>
+                  <span className="mx-1.5 opacity-50">·</span>
+                  <span className="font-mono">{s.radarScores.overall}%</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+            {/* Radar Chart Canvas */}
+            <div className="lg:col-span-6 h-[310px] sm:h-[330px] w-full" dir="ltr">
+              <ResponsiveContainer width="100%" height="100%">
+                <RadarChart cx="50%" cy="50%" outerRadius="72%" data={radarChartData}>
+                  <PolarGrid stroke="#CBD5E1" />
+                  <PolarAngleAxis
+                    dataKey="subject"
+                    tick={{ fill: '#0F2438', fontSize: 11, fontWeight: 700 }}
+                  />
+                  <PolarRadiusAxis
+                    angle={90}
+                    domain={[0, 100]}
+                    tick={{ fill: '#64748B', fontSize: 10 }}
+                    tickCount={5}
+                  />
+                  <Radar
+                    name={radarTargetStaff.staffName}
+                    dataKey="employee"
+                    stroke="#0F2438"
+                    strokeWidth={2.5}
+                    fill="#C6A052"
+                    fillOpacity={0.42}
+                  />
+                  {showTeamRadarOverlay && (
+                    <Radar
+                      name={t('متوسط الفريق', 'Team Average')}
+                      dataKey="teamAverage"
+                      stroke="#0284C7"
+                      strokeWidth={2}
+                      strokeDasharray="4 4"
+                      fill="#0284C7"
+                      fillOpacity={0.14}
+                    />
+                  )}
+                  <Tooltip
+                    formatter={(value: unknown) => `${value ?? 0} / 100`}
+                    contentStyle={{
+                      borderRadius: '12px',
+                      border: '1px solid #C6A052',
+                      backgroundColor: '#FFFFFF',
+                      direction: dir,
+                      textAlign: lang === 'ar' ? 'right' : 'left',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11.5px', fontWeight: 700 }} />
+                </RadarChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Detailed Strengths & Metrics Breakdown */}
+            <div className="lg:col-span-6 space-y-3 tabular-nums">
+              {/* Top Strength Highlight Row */}
+              <div className="p-3.5 rounded-xl bg-[#FAF8F2] border border-[#C6A052]/50 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-[#0F2438] text-[#E5C887] flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-bold text-[#9E7B33] block">
+                      {t('أبرز نقطة قوة للموظف', 'Primary Employee Strength')}
+                    </span>
+                    <span className="text-sm font-black text-[#0F2438] block truncate">
+                      {radarTargetStaff.topStrength.score > 0
+                        ? lang === 'en'
+                          ? radarTargetStaff.topStrength.labelEn
+                          : radarTargetStaff.topStrength.labelAr
+                        : t('بانتظار تسجيل حركات إنجاز', 'Awaiting recorded activity')}
+                    </span>
+                  </div>
+                </div>
+                <div className="text-end shrink-0">
+                  <span className="text-[10.5px] font-bold text-slate-500 block">
+                    {t('التقييم العام', 'Overall Index')}
+                  </span>
+                  <span className="text-lg font-black font-mono text-[#0F2438]">
+                    {radarTargetStaff.radarScores.overall}/100
+                  </span>
+                </div>
+              </div>
+
+              {/* 5 Axis Detailed Breakdown Rows */}
+              <div className="space-y-2.5">
+                {(
+                  [
+                    {
+                      key: 'responseSpeed',
+                      title: t('سرعة الرد والاستجابة', 'Response Speed'),
+                      detail: formatResponseDuration(radarTargetStaff.avgResponseMinutes, lang),
+                      score: radarTargetStaff.radarScores.responseSpeed,
+                      barClass: 'bg-sky-600',
+                    },
+                    {
+                      key: 'docQuality',
+                      title: t('جودة المستندات المرفوعة والمراجعة', 'Document Review Quality'),
+                      detail:
+                        radarTargetStaff.docQualityRate !== null
+                          ? t(
+                              `${radarTargetStaff.docQualityRate}% اعتماد (${radarTargetStaff.docApprovalsCount} مقبول / ${radarTargetStaff.docRejectionsCount} مرفوض)`,
+                              `${radarTargetStaff.docQualityRate}% approval (${radarTargetStaff.docApprovalsCount}✓ / ${radarTargetStaff.docRejectionsCount}✕)`
+                            )
+                          : t('لا توجد مراجعات مستندات بعد', 'No document reviews yet'),
+                      score: radarTargetStaff.radarScores.docQuality,
+                      barClass: 'bg-[#C6A052]',
+                    },
+                    {
+                      key: 'onTimeCompletion',
+                      title: t('الطلبات المكتملة في الوقت المحدد', 'On-Time Completed Orders'),
+                      detail:
+                        radarTargetStaff.completedOrdersCount > 0
+                          ? t(
+                              `${radarTargetStaff.onTimeOrdersCount} من ${radarTargetStaff.completedOrdersCount} طلب (${radarTargetStaff.onTimeCompletionRate ?? 0}%)`,
+                              `${radarTargetStaff.onTimeOrdersCount} of ${radarTargetStaff.completedOrdersCount} orders (${radarTargetStaff.onTimeCompletionRate ?? 0}%)`
+                            )
+                          : t('لا توجد طلبات مكتملة بعد', 'No completed orders yet'),
+                      score: radarTargetStaff.radarScores.onTimeCompletion,
+                      barClass: 'bg-emerald-600',
+                    },
+                    {
+                      key: 'completionVolume',
+                      title: t('حجم الإنجاز وإصدار المخرجات', 'Total Completed Volume'),
+                      detail: t(
+                        `${radarTargetStaff.completedOrdersCount} طلب مكتمل · ${radarTargetStaff.deliverablesIssuedCount} مخرج مسلّم`,
+                        `${radarTargetStaff.completedOrdersCount} completed · ${radarTargetStaff.deliverablesIssuedCount} deliverables`
+                      ),
+                      score: radarTargetStaff.radarScores.completionVolume,
+                      barClass: 'bg-[#0F2438]',
+                    },
+                    {
+                      key: 'followUpEngagement',
+                      title: t('المتابعة وتحديث المراحل والدردشة', 'Follow-up & Stage Updates'),
+                      detail: t(
+                        `${radarTargetStaff.chatRepliesCount} رد دردشة · ${radarTargetStaff.stageUpdatesCount} تحديث مرحلة`,
+                        `${radarTargetStaff.chatRepliesCount} chat replies · ${radarTargetStaff.stageUpdatesCount} stage updates`
+                      ),
+                      score: radarTargetStaff.radarScores.followUpEngagement,
+                      barClass: 'bg-indigo-600',
+                    },
+                  ] as const
+                ).map((axis) => (
+                  <div
+                    key={axis.key}
+                    className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/60 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-black text-[#0F2438] truncate">{axis.title}</span>
+                      <span className="font-mono font-black text-[#0F2438] shrink-0">
+                        {axis.score}%
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${axis.barClass}`}
+                        style={{ width: `${Math.max(0, Math.min(100, axis.score))}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-600">
+                      <span>{axis.detail}</span>
+                      <span className="text-slate-400">
+                        {t(
+                          `متوسط الفريق: ${summary.teamRadarAverages[axis.key]}%`,
+                          `Team avg: ${summary.teamRadarAverages[axis.key]}%`
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Charts & Staff Performance Table */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -354,11 +646,12 @@ export const StaffPerformancePanel: React.FC<StaffPerformancePanelProps> = ({
                   return (
                     <tr
                       key={staff.staffKey}
-                      onClick={() =>
+                      onClick={() => {
+                        setRadarStaffKey(staff.staffKey);
                         setSelectedStaffKey((prev) =>
                           prev === staff.staffKey ? 'all' : staff.staffKey
-                        )
-                      }
+                        );
+                      }}
                       className={`cursor-pointer transition ${
                         isSelected ? 'bg-[#FAF8F2]' : 'hover:bg-slate-50/90'
                       }`}
@@ -404,6 +697,14 @@ export const StaffPerformancePanel: React.FC<StaffPerformancePanelProps> = ({
                         <span className="font-mono text-sm font-black text-emerald-700">
                           {staff.completedOrdersCount}
                         </span>
+                        {staff.onTimeCompletionRate !== null && (
+                          <span className="block text-[10px] font-bold text-emerald-800">
+                            {t(
+                              `بالوقت: ${staff.onTimeOrdersCount} (${staff.onTimeCompletionRate}%)`,
+                              `On-time: ${staff.onTimeOrdersCount} (${staff.onTimeCompletionRate}%)`
+                            )}
+                          </span>
+                        )}
                         {staff.deliverablesIssuedCount > 0 && (
                           <span className="block text-[10px] text-slate-500">
                             {t(`${staff.deliverablesIssuedCount} مخرج`, `${staff.deliverablesIssuedCount} docs`)}

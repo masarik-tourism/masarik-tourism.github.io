@@ -58,6 +58,7 @@ import {
   History,
   FileCheck2,
   Award,
+  FlaskConical,
 } from 'lucide-react';
 import { testConnection } from '../firebase';
 import { subscribePlatformAnalytics, AnalyticsDashboardState } from '../utils/analyticsStore';
@@ -81,6 +82,7 @@ import { StageWhatsAppTemplatesModal } from './StageWhatsAppTemplatesModal';
 import { AdminReportsPanel } from './AdminReportsPanel';
 import { B2cVisasPanel } from './B2cVisasPanel';
 import { DirectChatPanel } from './DirectChatPanel';
+import { ChatSimulationWorkspace } from './ChatSimulationWorkspace';
 import { DocumentMonitorPanel } from './DocumentMonitorPanel';
 import { StaffPerformancePanel } from './StaffPerformancePanel';
 import {
@@ -327,6 +329,7 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
   const [activeChatPhone, setActiveChatPhone] = useState<string | null>(null);
   const [chatInboxFilter, setChatInboxFilter] = useState<'all' | 'individual' | 'b2b_partner'>('all');
   const [chatSearchQuery, setChatSearchQuery] = useState('');
+  const [liveChatViewMode, setLiveChatViewMode] = useState<'live' | 'simulator'>('live');
   const [, setPresenceTick] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
@@ -5955,9 +5958,58 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
         {/* TAB 3: LIVE REAL-TIME CHAT INBOX (SPLIT-PANE CRM MESSAGING)          */}
         {/* ===================================================================== */}
         {activeTab === 'live_chat' && canManageClients && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            {/* Conversations Thread List */}
-            <div className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col max-h-[620px]">
+          <div className="space-y-3.5">
+            {/* Sub-mode switcher: Real Live Conversations vs Isolated Chat Simulation Sandbox */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setLiveChatViewMode('live')}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                    liveChatViewMode === 'live'
+                      ? 'bg-[#0F2438] text-[#E5C887] shadow-xs'
+                      : 'text-slate-600 hover:text-[#0F2438]'
+                  }`}
+                >
+                  <MessageSquareText className="w-3.5 h-3.5" />
+                  <span>{t('المحادثات المباشرة الفعلية', 'Live Client Conversations')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLiveChatViewMode('simulator')}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                    liveChatViewMode === 'simulator'
+                      ? 'bg-[#0F2438] text-[#E5C887] ring-1 ring-[#C6A052] shadow-xs'
+                      : 'text-slate-600 hover:text-[#0F2438]'
+                  }`}
+                >
+                  <FlaskConical className="w-3.5 h-3.5 text-[#C6A052]" />
+                  <span>{t('محاكي المحادثات (بيئة معزولة)', 'Chat Simulation Sandbox')}</span>
+                </button>
+              </div>
+              <span className="text-[11px] font-bold text-slate-500 px-2">
+                {liveChatViewMode === 'simulator'
+                  ? t(
+                      'وضع اختبار القوالب المعزول — لا يتم إرسال أي رسائل حقيقية للعملاء',
+                      'Isolated template sandbox — no real client messages are dispatched'
+                    )
+                  : t(
+                      'محادثات حية ومشفرة مباشرة مع العملاء والشركات',
+                      'Real-time live chat threads with clients & partners'
+                    )}
+              </span>
+            </div>
+
+            {liveChatViewMode === 'simulator' ? (
+              <ChatSimulationWorkspace
+                travelers={travelers}
+                adminName={session?.name || 'المدير العام'}
+                onExitSimulation={() => setLiveChatViewMode('live')}
+              />
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                {/* Conversations Thread List */}
+                <div className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col max-h-[620px]">
               <div className="p-3 bg-slate-50 border-b border-slate-200 space-y-2.5">
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
@@ -6241,6 +6293,7 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
                     onInspectImage={(url, title) =>
                       setPreviewDocImage({ label: title, dataUrl: url })
                     }
+                    onOpenChatSimulation={() => setLiveChatViewMode('simulator')}
                   />
                 </>
               ) : (
@@ -6249,6 +6302,8 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
                 </div>
               )}
             </div>
+          </div>
+            )}
           </div>
         )}
 

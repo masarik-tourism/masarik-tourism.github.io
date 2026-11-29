@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildStaffPerformanceSummary,
+  buildStaffRadarChartData,
   formatResponseDuration,
   searchAdminClientsGlobal,
 } from './staffPerformanceHelpers';
@@ -272,3 +273,40 @@ test('searchAdminClientsGlobal matches by name, phone (including Arabic digits),
   assert.equal(byFamilyPassport[0].matchField, 'family_passport');
   assert.equal(byFamilyPassport[0].matchedFamilyMemberName, 'يوسف حسن');
 });
+
+test('buildStaffPerformanceSummary computes 5-axis radar strength scores and on-time completion metrics', () => {
+  const summary = buildStaffPerformanceSummary({
+    travelers: sampleTravelers,
+    subAdmins,
+    chatMessagesByPhone: sampleChats,
+    period: 'all',
+    nowMs: NOW_MS,
+  });
+
+  const ahmed = summary.staffMetrics.find((m) => m.staffName === 'أحمد الإنجاز');
+  const sara = summary.staffMetrics.find((m) => m.staffName === 'سارة المتابعة');
+  assert.ok(ahmed);
+  assert.ok(sara);
+
+  // Both orders completed within 72h SLA
+  assert.equal(ahmed.onTimeOrdersCount, 1);
+  assert.equal(ahmed.onTimeCompletionRate, 100);
+  assert.equal(ahmed.docQualityRate, 100);
+  assert.ok(ahmed.radarScores.responseSpeed >= 75);
+  assert.equal(ahmed.radarScores.docQuality, 100);
+  assert.equal(ahmed.radarScores.onTimeCompletion, 100);
+  assert.ok(ahmed.radarScores.overall > sara.radarScores.overall);
+
+  // Sara had 1 rejected document out of 1 decision => 0% doc quality
+  assert.equal(sara.docQualityRate, 0);
+  assert.equal(sara.onTimeCompletionRate, 100);
+
+  const radarData = buildStaffRadarChartData(ahmed, summary.teamRadarAverages, 'ar');
+  assert.equal(radarData.length, 5);
+  assert.deepEqual(
+    radarData.map((d) => d.axisKey),
+    ['responseSpeed', 'docQuality', 'onTimeCompletion', 'completionVolume', 'followUpEngagement']
+  );
+  assert.equal(radarData[0].fullMark, 100);
+});
+
