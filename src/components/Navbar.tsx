@@ -362,14 +362,14 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       {/* Main Decluttered Navbar */}
-      <div className="max-w-6xl mx-auto px-2 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-1.5 sm:gap-2">
+      <div className="max-w-6xl mx-auto px-2.5 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-2">
         {/* Start Side: Company Logo + Full Non-Truncating Company Name */}
         <div
           onClick={() => {
             onSecretAdminTap?.();
             handleTabClick(0);
           }}
-          className="flex items-center gap-1.5 sm:gap-2.5 cursor-pointer select-none group min-w-0"
+          className="flex items-center gap-1.5 sm:gap-2.5 cursor-pointer select-none group shrink-0 sm:min-w-0"
         >
           <div className="relative shrink-0">
             {!logoError ? (
@@ -392,12 +392,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             </span>
           </div>
 
-          <div className="flex flex-col min-w-0">
-            <span className="text-[clamp(0.8rem,3.4vw,1.15rem)] font-black text-[#0F2438] leading-tight truncate">
+          <div className="flex flex-col">
+            <span className="text-[clamp(0.72rem,3.35vw,1.15rem)] font-black text-[#0F2438] leading-tight whitespace-nowrap">
               {t('مسارك للإنجاز السياحي', 'Masarik Tourism')}
             </span>
-            <span className="text-[8px] sm:text-[10px] font-bold text-[#0284C7] tracking-wider uppercase truncate">
-              {t(TravelRepository.COMPANY_NAME_EN, 'MASARIK LIL-INJAZ AL-SIYAHI LLC')}
+            <span className="text-[clamp(0.48rem,2.05vw,0.625rem)] font-bold text-[#0284C7] tracking-[0.04em] sm:tracking-wider uppercase leading-tight whitespace-nowrap">
+              {TravelRepository.COMPANY_NAME_EN}
             </span>
           </div>
         </div>
@@ -484,27 +484,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           </a>
         </nav>
 
-        {/* End Side: Universal Header Actions (Refresh & Lang) + Admin/Traveler Button + Hamburger Menu */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0" data-no-admin-edit="true">
-          {/* Universal Refresh Button - visible to everyone in all cases */}
-          <button
-            type="button"
-            onClick={handleHardRefresh}
-            disabled={isRefreshing}
-            data-testid="header-refresh-btn"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-100 hover:bg-[#0F2438] text-[#0F2438] hover:text-[#E5C887] border border-[#C6A052]/60 shadow-xs flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer disabled:opacity-75"
-            title={t('تحديث الصفحة والبيانات', 'Refresh Page & Data')}
-            aria-label={t('تحديث الصفحة', 'Refresh Page')}
-          >
-            <RefreshCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-          </button>
-
-          {/* Universal Language Switcher (EN / عربي) in Header */}
+        {/* End Side: Desktop Actions (Lang & Settings >= 768px) + Compact Admin/Traveler Badge + Hamburger Menu */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0" data-no-admin-edit="true">
+          {/* Language Switcher (EN / عربي) — Desktop & Tablet (>= 768px) only; moved to drawer top on mobile */}
           <button
             type="button"
             onClick={toggleLang}
             data-testid="header-lang-btn"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-100 hover:bg-[#0F2438] text-[#0F2438] hover:text-[#E5C887] border border-[#C6A052]/60 shadow-xs flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer text-[11px] font-black leading-none"
+            className="hidden md:flex w-9 h-9 rounded-full bg-slate-100 hover:bg-[#0F2438] text-[#0F2438] hover:text-[#E5C887] border border-[#C6A052]/60 shadow-xs items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer text-[11px] font-black leading-none"
             title={isAr ? 'Switch to English' : 'التحويل إلى العربية'}
             aria-label={isAr ? 'Switch to English' : 'التحويل إلى العربية'}
           >
@@ -515,32 +502,37 @@ export const Navbar: React.FC<NavbarProps> = ({
           <PWAInstallButton variant="desktop_navbar" />
 
           {isAdminActive ? (
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {isSuperAdmin && (
                 <button
                   type="button"
                   onClick={openControlCenter}
                   data-testid="navbar-super-admin-settings-btn"
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] border-2 border-[#C6A052]/80 shadow-xs flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer"
+                  className="hidden md:flex w-9 h-9 rounded-full bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] border-2 border-[#C6A052]/80 shadow-xs items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer"
                   title={t('⚙️ مركز التحكم والإعدادات الشاملة', '⚙️ Super Admin Control Center')}
                   aria-label={t('إعدادات المدير العام', 'Super Admin Settings')}
                 >
-                  <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <Settings className="w-4 h-4" />
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setAdminMode(isDashboardMode ? 'live_editor' : 'dashboard')}
                 data-testid="navbar-super-admin-profile-btn"
-                className="bg-gradient-to-r from-[#0F2438] to-[#163B65] hover:brightness-110 text-[#E5C887] font-black text-[clamp(0.66rem,2.4vw,0.82rem)] px-2.5 sm:px-3.5 h-8 sm:h-9 rounded-full flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 border-2 border-[#C6A052] shadow-sm leading-none"
+                className="bg-gradient-to-r from-[#0F2438] to-[#163B65] hover:brightness-110 text-[#E5C887] font-black text-[11px] md:text-[13px] px-2 md:px-3.5 h-8 md:h-9 rounded-full flex items-center gap-1 md:gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 border-2 border-[#C6A052] shadow-sm leading-none"
                 title={
                   isSuperAdmin
                     ? `${SUPER_ADMIN_DISPLAY_NAME} - ${siteConfig.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE}`
                     : `${session?.name || t('مدير مساعد', 'Sub-Admin')}`
                 }
               >
-                <Crown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#E5C887] shrink-0" />
-                <span className="max-w-[115px] sm:max-w-[190px] truncate">
+                <Crown className="w-3 h-3 md:w-3.5 md:h-3.5 text-[#E5C887] shrink-0" />
+                <span className="md:hidden">
+                  {isSuperAdmin
+                    ? t('المدير العام', 'Admin')
+                    : t('الإدارة', 'Admin')}
+                </span>
+                <span className="hidden md:inline max-w-[190px] truncate">
                   {isSuperAdmin
                     ? SUPER_ADMIN_DISPLAY_NAME
                     : session?.name || t('مدير مساعد', 'Sub-Admin')}
@@ -551,7 +543,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </span>
                 )}
                 {(totalAdminUnreadCount > 0 || pendingOtpCount > 0) && (
-                  <span className="min-w-[17px] h-[17px] px-1 rounded-full bg-red-600 text-white text-[9.5px] font-black flex items-center justify-center tabular-nums">
+                  <span className="min-w-[16px] h-[16px] md:min-w-[17px] md:h-[17px] px-1 rounded-full bg-red-600 text-white text-[9px] md:text-[9.5px] font-black flex items-center justify-center tabular-nums">
                     {totalAdminUnreadCount + pendingOtpCount}
                   </span>
                 )}
@@ -880,6 +872,18 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Floating Circular Quick-Action Buttons Stacked Under Hamburger Menu Position */}
       {!mobileMenuOpen && (
         <div className="absolute top-full mt-2.5 end-2.5 sm:end-4 z-30 flex flex-col items-center gap-2 pointer-events-none">
+          {/* Sleek Floating Refresh Action Button */}
+          <button
+            type="button"
+            onClick={handleHardRefresh}
+            disabled={isRefreshing}
+            data-testid="floating-refresh-btn"
+            className="pointer-events-auto w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/95 hover:bg-[#0F2438] text-[#0F2438] hover:text-[#E5C887] border border-[#C6A052]/80 shadow-md backdrop-blur-md flex items-center justify-center transition-all active:scale-95 cursor-pointer disabled:opacity-75"
+            title={t('تحديث الصفحة والبيانات', 'Refresh Page & Data')}
+            aria-label={t('تحديث الصفحة والبيانات', 'Refresh Page & Data')}
+          >
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+          </button>
 
           <button
             type="button"
@@ -1133,7 +1137,41 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-white border-t border-slate-200 px-4 py-3 space-y-2 animate-in slide-in-from-top duration-150 shadow-md">
+        <div className="lg:hidden bg-white border-t border-slate-200 px-4 py-3 space-y-2.5 animate-in slide-in-from-top duration-150 shadow-md">
+          {/* Top Utility Controls in Drawer: Language Toggle & Super Admin Settings Gear */}
+          <div
+            data-testid="mobile-drawer-top-controls"
+            className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                toggleLang();
+                setMobileMenuOpen(false);
+              }}
+              data-testid="mobile-drawer-lang-btn"
+              className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-black text-[#0F2438] bg-slate-100 hover:bg-slate-200 border border-[#C6A052]/40 transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Globe className="w-4 h-4 text-[#0284C7] shrink-0" />
+              <span>{isAr ? 'English (EN)' : 'العربية (AR)'}</span>
+            </button>
+
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openControlCenter();
+                }}
+                data-testid="mobile-drawer-settings-btn"
+                className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-black bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] border border-[#C6A052] transition flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+              >
+                <Settings className="w-4 h-4 shrink-0" />
+                <span>{t('إعدادات مركز التحكم', 'Control Settings')}</span>
+              </button>
+            )}
+          </div>
+
           {isAdminActive ? (
             <div
               data-testid="mobile-super-admin-profile-card"
@@ -1270,31 +1308,17 @@ export const Navbar: React.FC<NavbarProps> = ({
             onActionDone={() => setMobileMenuOpen(false)}
           />
 
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                toggleLang();
-                setMobileMenuOpen(false);
-              }}
-              className="px-3 py-2 rounded-xl text-xs font-bold text-[#0F2438] bg-slate-100 hover:bg-slate-200 transition flex items-center justify-center gap-1.5"
-            >
-              <Globe className="w-3.5 h-3.5 text-[#0284C7]" />
-              <span>{isAr ? 'English (EN)' : 'العربية (AR)'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                handleHardRefresh();
-              }}
-              className="px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 transition flex items-center justify-center gap-1.5 border border-dashed border-slate-200"
-            >
-              <RotateCw className="w-3.5 h-3.5 text-[#0F2438]" />
-              <span>{t('تحديث الصفحة', 'Reload Page')}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              handleHardRefresh();
+            }}
+            className="w-full px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 transition flex items-center justify-center gap-1.5 border border-dashed border-slate-200 cursor-pointer"
+          >
+            <RotateCw className="w-3.5 h-3.5 text-[#0F2438]" />
+            <span>{t('تحديث الصفحة والبيانات', 'Reload Page & Data')}</span>
+          </button>
 
           <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             <span>{t(`خدمة العملاء: ${siteConfig.phoneNumber}`, `Support: ${siteConfig.phoneNumber}`)}</span>
