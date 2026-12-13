@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Cloud,
   Download,
   Eye,
@@ -14,6 +14,7 @@ import {
   Lock,
   Mail,
   Palette,
+  Phone,
   Plus,
   Save,
   Settings,
@@ -41,6 +42,8 @@ import {
   DEFAULT_PRIMARY_DRIVE_WEBAPP_URL,
   DEFAULT_SITE_CONFIG,
   RetentionDaysOption,
+  SUPER_ADMIN_DISPLAY_NAME,
+  SUPER_ADMIN_PRIMARY_PHONE,
   SiteConfig,
   mergeFeatureVisibility,
   sanitizeHexColor,
@@ -65,7 +68,6 @@ import {
 import {
   exportAllDataBackupJson,
   updateAdminPin,
-  verifyAdminPin,
 } from '../utils/travelerStore';
 
 interface SuperAdminControlCenterModalProps {
@@ -80,13 +82,79 @@ type ControlCardId =
   | 'cloud_integrations'
   | 'brand_identity_contact';
 
-const INITIAL_COLLAPSED_CARDS: Record<ControlCardId, boolean> = {
-  texts_services: false,
-  permissions_visibility: false,
-  accounts_security: false,
-  cloud_integrations: false,
-  brand_identity_contact: false,
-};
+interface CategoryCardMeta {
+  id: ControlCardId;
+  titleAr: string;
+  titleEn: string;
+  descAr: string;
+  descEn: string;
+  iconBgCls: string;
+  iconTextCls: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}
+
+const CATEGORY_CARDS: CategoryCardMeta[] = [
+  {
+    id: 'texts_services',
+    titleAr: '1. نصوص الصفحة الرئيسية والأقسام والخدمات',
+    titleEn: '1. Page Texts, Sections & Services',
+    descAr:
+      'تعديل العنوان الترويجي، إخفاء أو تعديل أسعار الخدمات الأساسية، وإضافة خدمات مخصصة جديدة بالصفحة الرئيسية.',
+    descEn:
+      'Edit hero text, customize or hide core services & pricing, and add brand-new homepage services.',
+    iconBgCls: 'bg-sky-50 border-sky-200',
+    iconTextCls: 'text-[#0284C7]',
+    Icon: FileText,
+  },
+  {
+    id: 'permissions_visibility',
+    titleAr: '2. الصلاحيات وإظهار / إخفاء الميزات والأقسام',
+    titleEn: '2. Permissions & Feature Visibility',
+    descAr:
+      'تحكم دائم في إظهار أو إخفاء أي قسم بالموقع والتطبيق — محفوظة في Firestore ولا تتأثر بالتحديثات.',
+    descEn:
+      'Show or hide any platform module permanently in Firestore without losing state across resets.',
+    iconBgCls: 'bg-emerald-50 border-emerald-200',
+    iconTextCls: 'text-emerald-700',
+    Icon: Sliders,
+  },
+  {
+    id: 'accounts_security',
+    titleAr: '3. الحسابات والمشرفين والملف الشخصي للمدير العام',
+    titleEn: '3. Accounts, Sub-Admins & GM Profile',
+    descAr:
+      'بيانات المدير العام المرتبطة (محمد يوسف - 01125002428)، تغيير الرمز السري، وإدارة المشرفين الفرعيين مع أزرار العين.',
+    descEn:
+      'Bound Super Admin profile, GM PIN rotation, and sub-admin permissions with password Eye toggles.',
+    iconBgCls: 'bg-amber-50 border-amber-200',
+    iconTextCls: 'text-[#9E7B33]',
+    Icon: Users,
+  },
+  {
+    id: 'cloud_integrations',
+    titleAr: '4. مفاتيح الربط السحابي وتكاملات جوجل',
+    titleEn: '4. Cloud Keys & Google Integrations',
+    descAr:
+      'روابط Google Drive للمزامنة، مفتاح Google AI / Gemini، مفتاح الإشعارات VAPID، وتصدير النسخ الاحتياطي.',
+    descEn:
+      'Google Drive Web App sync URLs, Gemini API key, FCM Push VAPID key, retention & JSON backup.',
+    iconBgCls: 'bg-indigo-50 border-indigo-200',
+    iconTextCls: 'text-indigo-700',
+    Icon: Cloud,
+  },
+  {
+    id: 'brand_identity_contact',
+    titleAr: '5. الهوية البصرية والألوان وبيانات التواصل',
+    titleEn: '5. Branding, Colors & Contact Info',
+    descAr:
+      'الألوان الرئيسية والذهبية، رابط الشعار المخصص، أرقام الواتساب والاتصال، البريد الرسمي وساعات العمل.',
+    descEn:
+      'Brand palette colors, custom logo URL, WhatsApp & phone contacts, official email & hours.',
+    iconBgCls: 'bg-amber-50 border-[#C6A052]/50',
+    iconTextCls: 'text-[#C6A052]',
+    Icon: Palette,
+  },
+];
 
 const VISIBILITY_META: {
   key: keyof FeatureVisibilitySettings;
@@ -190,16 +258,11 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
   const siteConfig = useSiteConfig();
   const cmsState = useCmsState();
 
-  // Security Lock State — always resets to locked when modal opens
+  // One-Click Edit Lock State (No PIN required when authenticated as Super Admin)
   const [isCenterUnlocked, setIsCenterUnlocked] = useState(false);
-  const [unlockPinInput, setUnlockPinInput] = useState('');
-  const [showUnlockPin, setShowUnlockPin] = useState(false);
-  const [unlockError, setUnlockError] = useState('');
 
-  // 5 Independent Collapsible Cards (non-nested, all collapsed by default)
-  const [openCards, setOpenCards] = useState<Record<ControlCardId, boolean>>({
-    ...INITIAL_COLLAPSED_CARDS,
-  });
+  // Active standalone floating modal (null = Main Control Center Hub)
+  const [activeCategoryModal, setActiveCategoryModal] = useState<ControlCardId | null>(null);
 
   // Draft Config mirrored from SiteConfig
   const [draft, setDraft] = useState<SiteConfig>(() => siteConfig);
@@ -253,10 +316,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
   useEffect(() => {
     if (isOpen) {
       setIsCenterUnlocked(false);
-      setUnlockPinInput('');
-      setShowUnlockPin(false);
-      setUnlockError('');
-      setOpenCards({ ...INITIAL_COLLAPSED_CARDS });
+      setActiveCategoryModal(null);
       setDraft({ ...siteConfig });
       setCardFeedback({});
       setPinFeedback(null);
@@ -271,22 +331,9 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
   const enServices = getLocalizedTravelContent('en').services;
   const customHomeServices = cmsState.customItems.filter((it) => it.gridId === 'home-services');
 
-  const toggleCard = (id: ControlCardId) => {
-    setOpenCards((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  const handleUnlockCenter = (e: React.FormEvent) => {
-    e.preventDefault();
-    setUnlockError('');
-    if (verifyAdminPin(unlockPinInput.trim())) {
-      setIsCenterUnlocked(true);
-      setUnlockPinInput('');
-    } else {
-      setUnlockError(
-        t('الرمز السري للمدير العام غير صحيح.', 'Incorrect General Manager PIN.')
-      );
-    }
-  };
+  const activeCategoryMeta = activeCategoryModal
+    ? CATEGORY_CARDS.find((c) => c.id === activeCategoryModal) || null
+    : null;
 
   const saveCardConfig = async (
     cardId: ControlCardId,
@@ -446,297 +493,248 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
     URL.revokeObjectURL(url);
   };
 
-  const renderCardSaveFooter = (
-    cardId: ControlCardId,
-    onSaveClick: () => void
-  ) => {
-    const fb = cardFeedback[cardId];
-    const isThisSaving = savingCard === cardId;
-    return (
-      <div className="pt-3 mt-3 border-t border-slate-200 space-y-2.5 bg-slate-50/90 -mx-4 sm:-mx-5 -mb-4 sm:-mb-5 px-4 sm:px-5 py-3 rounded-b-2xl">
-        {fb && (
-          <div
-            className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
-              fb.ok
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-amber-50 border-amber-200 text-amber-900'
-            }`}
-          >
-            {fb.ok ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-            )}
-            <span>{fb.text}</span>
-          </div>
-        )}
-        <div className="flex justify-end">
-          <button
-            type="button"
-            disabled={!isCenterUnlocked || isThisSaving}
-            onClick={onSaveClick}
-            className="min-h-[42px] px-5 py-2 rounded-xl bg-[#0F2438] hover:bg-[#163B65] disabled:opacity-50 text-[#E5C887] text-xs font-black flex items-center gap-2 shadow-sm cursor-pointer transition whitespace-nowrap"
-          >
-            {isThisSaving ? (
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-            ) : (
-              <Save className="w-4 h-4 shrink-0" />
-            )}
-            <span>{t('💾 حفظ التعديلات وتطبيقها فوراً', '💾 Save & Apply Changes Immediately')}</span>
-          </button>
+  const renderOneClickLockBar = (contextLabel?: string) => (
+    <div
+      className={`rounded-2xl border-2 px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 transition max-w-full overflow-x-hidden ${
+        isCenterUnlocked
+          ? 'bg-emerald-50 border-emerald-300'
+          : 'bg-amber-50 border-[#C6A052]'
+      }`}
+    >
+      <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+        <div
+          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+            isCenterUnlocked ? 'bg-emerald-600 text-white' : 'bg-[#0F2438] text-[#E5C887]'
+          }`}
+        >
+          {isCenterUnlocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-xs sm:text-sm font-black text-[#0F2438] break-words whitespace-normal">
+            {isCenterUnlocked
+              ? t('🔓 وضع التحرير مفتوح الآن — جميع التعديلات متاحة', '🔓 Edit Mode Unlocked — Ready to Modify')
+              : t('🔒 وضع التحرير مقفول لتجنب التعديل بالخطأ', '🔒 Edit Lock Active — Safe Read-Only Mode')}
+          </h3>
+          <p className="text-[11px] text-slate-600 break-words whitespace-normal">
+            {contextLabel ||
+              (isCenterUnlocked
+                ? t(
+                    'يمكنك تعديل أي إعداد وحفظه مباشرة في قاعدة البيانات السحابية.',
+                    'Modify any setting and save directly to Firestore cloud.'
+                  )
+                : t(
+                    'اضغط على زر التبديل لفتح التحرير فوراً بضغطة واحدة دون الحاجة لإدخال أي رمز.',
+                    'Tap the toggle once to unlock editing immediately with zero PIN required.'
+                  ))}
+          </p>
         </div>
       </div>
-    );
+
+      <button
+        type="button"
+        onClick={() => setIsCenterUnlocked((v) => !v)}
+        data-testid="control-center-lock-toggle-btn"
+        className={`min-h-[38px] px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0 transition shadow-xs ${
+          isCenterUnlocked
+            ? 'bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-700'
+            : 'bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] border border-[#0F2438]'
+        }`}
+      >
+        {isCenterUnlocked ? <Unlock className="w-3.5 h-3.5 shrink-0" /> : <Lock className="w-3.5 h-3.5 shrink-0" />}
+        <span>
+          {isCenterUnlocked
+            ? t('🔓 مفتوح (اضغط للقفل)', '🔓 Unlocked')
+            : t('🔒 مقفول (اضغط للفتح)', '🔒 Locked')}
+        </span>
+      </button>
+    </div>
+  );
+
+  const handleSaveActiveModal = () => {
+    if (!activeCategoryModal) return;
+    if (activeCategoryModal === 'texts_services') {
+      void saveCardConfig('texts_services', {
+        heroHighlightAr: draft.heroHighlightAr,
+        heroHighlightEn: draft.heroHighlightEn,
+        homeServicesOverrides: draft.homeServicesOverrides,
+      });
+    } else if (activeCategoryModal === 'permissions_visibility') {
+      void saveCardConfig('permissions_visibility', {
+        featureVisibility: draft.featureVisibility,
+      });
+    } else if (activeCategoryModal === 'accounts_security') {
+      const nextEmail = draft.personalManagerEmail?.trim() || DEFAULT_PERSONAL_MANAGER_EMAIL;
+      const nextPhone = draft.personalManagerPhone?.trim() || SUPER_ADMIN_PRIMARY_PHONE;
+      const nextName = draft.personalManagerName?.trim() || SUPER_ADMIN_DISPLAY_NAME;
+      void saveCardConfig(
+        'accounts_security',
+        {
+          personalManagerEmail: nextEmail,
+          personalManagerName: nextName,
+          personalManagerPhone: nextPhone,
+          personalBackdropTheme: draft.personalBackdropTheme,
+        },
+        async () => {
+          await syncSuperAdminEmailCloud(nextEmail, nextPhone);
+        }
+      );
+    } else if (activeCategoryModal === 'cloud_integrations') {
+      void saveCardConfig('cloud_integrations', {
+        primaryDriveWebAppUrl: draft.primaryDriveWebAppUrl,
+        additionalDriveWebApps: draft.additionalDriveWebApps,
+        geminiApiKey: draft.geminiApiKey,
+        fcmVapidKey: draft.fcmVapidKey,
+        retentionDays: draft.retentionDays,
+      });
+    } else if (activeCategoryModal === 'brand_identity_contact') {
+      void saveCardConfig('brand_identity_contact', {
+        brandPrimaryColor: draft.brandPrimaryColor,
+        brandAccentColor: draft.brandAccentColor,
+        brandLogoUrl: draft.brandLogoUrl,
+        phoneNumber: draft.phoneNumber,
+        whatsappNumber: draft.whatsappNumber,
+        secondaryWhatsappNumber: draft.secondaryWhatsappNumber,
+        officialEmail: draft.officialEmail,
+        workingHoursAr: draft.workingHoursAr,
+        workingHoursEn: draft.workingHoursEn,
+      });
+    }
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-[75] flex items-center justify-center p-2 sm:p-5 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150"
-      onClick={onClose}
-    >
+  const DirectionArrow = isAr ? ArrowLeft : ArrowRight;
+  const BackArrowIcon = isAr ? ArrowRight : ArrowLeft;
+
+  // =========================================================================
+  // VIEW 1: DEDICATED STANDALONE FLOATING MODAL FOR CHOSEN CATEGORY
+  // =========================================================================
+  if (activeCategoryModal && activeCategoryMeta) {
+    const IconComp = activeCategoryMeta.Icon;
+    const fb = cardFeedback[activeCategoryModal];
+    const isThisSaving = savingCard === activeCategoryModal;
+
+    return (
       <div
-        dir={dir}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('مركز التحكم والإعدادات الشاملة', 'Super Admin Control Center')}
-        className="bg-[#F8FAFC] rounded-3xl w-full max-w-5xl max-h-[92vh] flex flex-col border-2 border-[#C6A052] shadow-2xl overflow-hidden text-start"
+        className="fixed inset-0 z-[75] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150 overflow-x-hidden"
+        onClick={onClose}
       >
-        {/* Top Modal Header */}
-        <div className="bg-gradient-to-l from-[#0A1926] via-[#0F2438] to-[#163B65] text-white px-4 sm:px-6 py-4 flex items-center justify-between gap-3 border-b-2 border-[#C6A052]/60 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#C6A052]/20 border border-[#C6A052]/70 text-[#E5C887] flex items-center justify-center shrink-0">
-              <Settings className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-sm sm:text-lg font-black text-white truncate">
-                {t(
-                  '⚙️ مركز التحكم والإعدادات الشاملة للمدير العام',
-                  '⚙️ Super Admin Control Center'
-                )}
-              </h2>
-              <p className="text-[11px] text-slate-300 truncate">
-                {t(
-                  'إدارة كاملة للمحتوى، الصلاحيات، الحسابات، مفاتيح السحابة، والهوية البصرية دون الحاجة للأكواد',
-                  'No-code complete administration of homepage content, permissions, accounts, cloud keys & brand identity'
-                )}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
-            aria-label={t('إغلاق', 'Close')}
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-6 space-y-4">
-          {/* Top Security Lock Bar */}
-          <div
-            className={`rounded-2xl border-2 p-4 transition ${
-              isCenterUnlocked
-                ? 'bg-emerald-50 border-emerald-300'
-                : 'bg-amber-50 border-[#C6A052]'
-            }`}
-          >
-            {isCenterUnlocked ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                    <Unlock className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-xs sm:text-sm font-black text-emerald-950">
-                      {t('قفل الحماية الأمني مفتوح الآن ✅', 'Security Lock Unlocked ✅')}
-                    </h3>
-                    <p className="text-[11px] text-emerald-800">
-                      {t(
-                        'يمكنك فتح أي بطاقة إعدادات أدناه وتعديلها وحفظها مباشرة في السحابة.',
-                        'Expand any independent card below to edit & publish changes live.'
-                      )}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsCenterUnlocked(false)}
-                  className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>{t('إعادة قفل الحماية', 'Lock Settings')}</span>
-                </button>
-              </div>
-            ) : (
-              <form
-                onSubmit={handleUnlockCenter}
-                className="flex flex-col md:flex-row md:items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#0F2438] text-[#E5C887] flex items-center justify-center shrink-0">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-xs sm:text-sm font-black text-[#0F2438]">
-                      {t(
-                        '🔒 قفل الحماية الأمني نشط — التعديلات محمية بكلمة سر المدير العام',
-                        '🔒 Security Lock Active — Enter General Manager PIN to Unlock Edits'
-                      )}
-                    </h3>
-                    <p className="text-[11px] text-slate-600">
-                      {t(
-                        'لحماية إعدادات المنصة ومفاتيح الربط السحابي، أدخل الرمز السري للمدير العام لفتح التحرير.',
-                        'All modifications & cloud keys are protected until you verify the General Manager PIN.'
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <div className="relative">
-                    <input
-                      type={showUnlockPin ? 'text' : 'password'}
-                      value={unlockPinInput}
-                      onChange={(e) => setUnlockPinInput(e.target.value)}
-                      placeholder={t('الرمز السري للمدير العام', 'General Manager PIN')}
-                      dir="ltr"
-                      className="ps-3 pe-9 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0F2438] w-48"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowUnlockPin((v) => !v)}
-                      className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-[#0F2438] cursor-pointer"
-                      aria-label={t('إظهار أو إخفاء الرمز', 'Toggle PIN visibility')}
-                    >
-                      {showUnlockPin ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                  <button
-                    type="submit"
-                    className="min-h-[38px] px-4 py-2 rounded-xl bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
-                  >
-                    <Unlock className="w-3.5 h-3.5" />
-                    <span>{t('فتح القفل الأمني', 'Unlock Center')}</span>
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {unlockError && (
-              <p className="text-xs font-bold text-red-700 mt-2 flex items-center gap-1">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                <span>{unlockError}</span>
-              </p>
-            )}
-          </div>
-
-          {/* 5 Independent Non-Nested Collapsible Cards */}
-          <fieldset
-            disabled={!isCenterUnlocked}
-            className="space-y-3.5 disabled:opacity-70"
-          >
-            {/* ================================================================= */}
-            {/* CARD 1: HOMEPAGE TEXTS, SECTIONS & SERVICES                       */}
-            {/* ================================================================= */}
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+        <div
+          dir={dir}
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-label={isAr ? activeCategoryMeta.titleAr : activeCategoryMeta.titleEn}
+          data-testid={`standalone-category-modal-${activeCategoryModal}`}
+          className="bg-[#F8FAFC] rounded-3xl w-full max-w-4xl max-w-[calc(100vw-1rem)] max-h-[92vh] flex flex-col border-2 border-[#C6A052] shadow-2xl overflow-hidden overflow-x-hidden text-start"
+        >
+          {/* Standalone Modal Header with Back Button + Title + Close */}
+          <div className="bg-gradient-to-l from-[#0A1926] via-[#0F2438] to-[#163B65] text-white px-3.5 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-2.5 border-b-2 border-[#C6A052]/60 shrink-0 max-w-full">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <button
                 type="button"
-                onClick={() => toggleCard('texts_services')}
-                className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 transition cursor-pointer text-start"
+                onClick={() => setActiveCategoryModal(null)}
+                data-testid="back-to-control-center-btn"
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-[#E5C887] text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0 transition"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 text-[#0284C7] flex items-center justify-center shrink-0">
-                    <FileText className="w-4.5 h-4.5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-xs sm:text-sm font-black text-[#0F2438] truncate">
-                      {t(
-                        '1. إدارة نصوص الصفحة الرئيسية والأقسام والخدمات',
-                        '1. Homepage Texts, Sections & Services Manager'
-                      )}
-                    </h3>
-                    <p className="text-[11px] text-slate-500 truncate">
-                      {t(
-                        'تعديل العنوان الترويجي، إخفاء أو تعديل أسعار الخدمات الأساسية، وإضافة خدمات جديدة',
-                        'Edit hero copy, hide or customize service pricing, and add new homepage services'
-                      )}
-                    </p>
-                  </div>
-                </div>
-                {openCards.texts_services ? (
-                  <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                )}
+                <BackArrowIcon className="w-4 h-4 shrink-0" />
+                <span className="whitespace-nowrap">
+                  {t('رجوع لمركز التحكم', 'Back to Control Center')}
+                </span>
               </button>
 
-              {openCards.texts_services && (
-                <div className="p-4 sm:p-5 border-t border-slate-200 space-y-4">
-                  {/* Hero Subtitle */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('العنوان الترويجي بالصفحة الرئيسية (عربي)', 'Homepage Hero Subtitle (AR)')}
-                      </label>
-                      <input
-                        type="text"
-                        value={draft.heroHighlightAr}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, heroHighlightAr: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('العنوان الترويجي بالصفحة الرئيسية (إنجليزي)', 'Homepage Hero Subtitle (EN)')}
-                      </label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={draft.heroHighlightEn}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, heroHighlightEn: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
-                      />
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-xl bg-[#C6A052]/20 border border-[#C6A052]/70 text-[#E5C887] flex items-center justify-center shrink-0">
+                  <IconComp className="w-4 h-4" />
+                </div>
+                <h2 className="text-xs sm:text-base font-black text-white break-words whitespace-normal min-w-0">
+                  {isAr ? activeCategoryMeta.titleAr : activeCategoryMeta.titleEn}
+                </h2>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+              aria-label={t('إغلاق', 'Close')}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Top One-Click Security Lock Toggle Inside Standalone Modal */}
+          <div className="px-3.5 sm:px-6 pt-3 pb-2 bg-white border-b border-slate-200 shrink-0 max-w-full overflow-x-hidden">
+            {renderOneClickLockBar()}
+          </div>
+
+          {/* Scrollable Settings Body */}
+          <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-6 min-w-0">
+            <fieldset
+              disabled={!isCenterUnlocked}
+              className="space-y-4 disabled:opacity-75 min-w-0 max-w-full"
+            >
+              {/* 1. TEXTS, SECTIONS & SERVICES */}
+              {activeCategoryModal === 'texts_services' && (
+                <div className="space-y-4 text-xs min-w-0">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                    <h4 className="text-xs sm:text-sm font-black text-[#0F2438] break-words whitespace-normal">
+                      {t('نصوص الواجهة الرئيسية', 'Homepage Hero Copy')}
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('العنوان الترويجي بالصفحة الرئيسية (عربي)', 'Homepage Hero Subtitle (AR)')}
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.heroHighlightAr}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, heroHighlightAr: e.target.value }))
+                          }
+                          className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('العنوان الترويجي بالصفحة الرئيسية (إنجليزي)', 'Homepage Hero Subtitle (EN)')}
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={draft.heroHighlightEn}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, heroHighlightEn: e.target.value }))
+                          }
+                          className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
+                        />
+                      </div>
                     </div>
                   </div>
 
-                  {/* Core Services Override Manager */}
-                  <div className="space-y-2.5">
-                    <h4 className="text-xs font-black text-[#0F2438]">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                    <h4 className="text-xs sm:text-sm font-black text-[#0F2438] break-words whitespace-normal">
                       {t(
                         'الخدمات الأساسية في الصفحة الرئيسية (تعديل الأسعار أو إخفاء قسم)',
                         'Core Homepage Services (Edit Prices, Badges, or Hide Card)'
                       )}
                     </h4>
-                    <div className="space-y-2.5 max-h-80 overflow-y-auto pe-1">
+                    <div className="space-y-2.5">
                       {arServices.map((svc, idx) => {
                         const enSvc = enServices[idx];
                         const ov = draft.homeServicesOverrides?.[svc.id] || {};
                         return (
                           <div
                             key={svc.id}
-                            className={`rounded-xl border p-3 space-y-2 ${
+                            className={`rounded-xl border p-3 space-y-2 min-w-0 ${
                               ov.hidden
                                 ? 'bg-slate-100 border-slate-300 opacity-75'
                                 : 'bg-slate-50/70 border-slate-200'
                             }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs font-black text-[#0F2438]">
+                              <span className="text-xs font-black text-[#0F2438] break-words whitespace-normal">
                                 {isAr ? svc.title : enSvc?.title || svc.title}
                               </span>
-                              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer shrink-0">
                                 <input
                                   type="checkbox"
                                   checked={Boolean(ov.hidden)}
@@ -756,7 +754,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                                   updateServiceOverride(svc.id, { titleAr: e.target.value })
                                 }
                                 placeholder={svc.title}
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                                className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
                               />
                               <input
                                 type="text"
@@ -765,7 +763,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                                   updateServiceOverride(svc.id, { badgeAr: e.target.value })
                                 }
                                 placeholder={svc.badge || t('الشارة', 'Badge')}
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                                className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
                               />
                               <input
                                 type="text"
@@ -779,7 +777,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                                 placeholder={
                                   svc.speedBadge || t('السعر / سرعة الإنجاز', 'Price / Speed')
                                 }
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                                className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
                               />
                             </div>
                           </div>
@@ -788,10 +786,9 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                     </div>
                   </div>
 
-                  {/* Add Brand New Custom Service */}
-                  <div className="rounded-2xl border border-dashed border-[#C6A052] bg-[#C6A052]/5 p-3.5 space-y-2.5">
-                    <h4 className="text-xs font-black text-[#0F2438] flex items-center gap-1.5">
-                      <Plus className="w-4 h-4 text-[#C6A052]" />
+                  <div className="rounded-2xl border border-dashed border-[#C6A052] bg-[#C6A052]/5 p-4 space-y-2.5">
+                    <h4 className="text-xs sm:text-sm font-black text-[#0F2438] flex items-center gap-1.5 break-words">
+                      <Plus className="w-4 h-4 text-[#C6A052] shrink-0" />
                       <span>{t('إضافة خدمة جديدة للصفحة الرئيسية', 'Add New Custom Homepage Service')}</span>
                     </h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
@@ -800,7 +797,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                         value={newSvcTitleAr}
                         onChange={(e) => setNewSvcTitleAr(e.target.value)}
                         placeholder={t('اسم الخدمة (عربي) *', 'Service Name (AR) *')}
-                        className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                        className="w-full min-w-0 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
                       />
                       <input
                         type="text"
@@ -808,14 +805,14 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                         value={newSvcTitleEn}
                         onChange={(e) => setNewSvcTitleEn(e.target.value)}
                         placeholder={t('اسم الخدمة (إنجليزي)', 'Service Name (EN)')}
-                        className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                        className="w-full min-w-0 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
                       />
                       <input
                         type="text"
                         value={newSvcPriceAr}
                         onChange={(e) => setNewSvcPriceAr(e.target.value)}
                         placeholder={t('السعر أو المدة (مثال: 500 ج.م)', 'Price / Speed')}
-                        className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                        className="w-full min-w-0 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
                       />
                       <button
                         type="button"
@@ -823,7 +820,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                         disabled={!newSvcTitleAr.trim()}
                         className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0F2438] hover:bg-[#163B65] disabled:opacity-50 text-[#E5C887] font-black flex items-center justify-center gap-1 cursor-pointer"
                       >
-                        <Plus className="w-3.5 h-3.5" />
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
                         <span>{t('إضافة الخدمة', 'Add Service')}</span>
                       </button>
                     </div>
@@ -832,7 +829,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                       value={newSvcFeaturesAr}
                       onChange={(e) => setNewSvcFeaturesAr(e.target.value)}
                       placeholder={t('مميزات الخدمة (ميزة في كل سطر)...', 'Features (one per line)...')}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0F2438]"
+                      className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0F2438]"
                     />
 
                     {customHomeServices.length > 0 && (
@@ -844,13 +841,13 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                           {customHomeServices.map((item) => (
                             <div
                               key={item.id}
-                              className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-bold text-[#0F2438]"
+                              className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-bold text-[#0F2438] max-w-full"
                             >
-                              <span>{isAr ? item.titleAr : item.titleEn}</span>
+                              <span className="break-words">{isAr ? item.titleAr : item.titleEn}</span>
                               <button
                                 type="button"
                                 onClick={() => deleteCmsCustomItem(item.id)}
-                                className="text-red-600 hover:text-red-800 cursor-pointer"
+                                className="text-red-600 hover:text-red-800 cursor-pointer shrink-0"
                                 title={t('حذف الخدمة', 'Delete service')}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -861,57 +858,14 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                       </div>
                     )}
                   </div>
-
-                  {renderCardSaveFooter('texts_services', () =>
-                    void saveCardConfig('texts_services', {
-                      heroHighlightAr: draft.heroHighlightAr,
-                      heroHighlightEn: draft.heroHighlightEn,
-                      homeServicesOverrides: draft.homeServicesOverrides,
-                    })
-                  )}
                 </div>
               )}
-            </div>
 
-            {/* ================================================================= */}
-            {/* CARD 2: PERMISSIONS & FEATURE VISIBILITY (PERSISTED IN FIRESTORE) */}
-            {/* ================================================================= */}
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-              <button
-                type="button"
-                onClick={() => toggleCard('permissions_visibility')}
-                className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 transition cursor-pointer text-start"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
-                    <Sliders className="w-4.5 h-4.5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-xs sm:text-sm font-black text-[#0F2438] truncate">
-                      {t(
-                        '2. إدارة الصلاحيات وإظهار / إخفاء الميزات والأقسام',
-                        '2. Permissions & Feature Visibility Controls'
-                      )}
-                    </h3>
-                    <p className="text-[11px] text-slate-500 truncate">
-                      {t(
-                        'تحكم دائم في إظهار أو إخفاء أي قسم بالموقع والتطبيق — محفوظة في Firestore ولا تُعاد لضبط المصنع',
-                        'Show or hide any site/app module permanently in Firestore without ever resetting'
-                      )}
-                    </p>
-                  </div>
-                </div>
-                {openCards.permissions_visibility ? (
-                  <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                )}
-              </button>
-
-              {openCards.permissions_visibility && (
-                <div className="p-4 sm:p-5 border-t border-slate-200 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-2 text-[11px] font-bold text-emerald-900">
-                    <span>
+              {/* 2. PERMISSIONS & FEATURE VISIBILITY */}
+              {activeCategoryModal === 'permissions_visibility' && (
+                <div className="space-y-3 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 text-[11px] font-bold text-emerald-900">
+                    <span className="break-words whitespace-normal min-w-0 flex-1">
                       {t(
                         '✅ تُحفظ هذه الصلاحيات بشكل دائم في قاعدة البيانات السحابية (site_config/general) حتى مع التحديث أو استعادة الإعدادات.',
                         '✅ Persisted permanently in Firestore (site_config/general) and preserved across updates & resets.'
@@ -925,7 +879,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                           featureVisibility: { ...DEFAULT_FEATURE_VISIBILITY },
                         }))
                       }
-                      className="text-[#0284C7] hover:underline cursor-pointer shrink-0"
+                      className="text-[#0284C7] hover:underline cursor-pointer shrink-0 font-black"
                     >
                       {t('تفعيل جميع الأقسام', 'Enable All')}
                     </button>
@@ -937,17 +891,17 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                       return (
                         <label
                           key={item.key}
-                          className={`p-3 rounded-xl border flex items-start justify-between gap-2.5 cursor-pointer transition ${
+                          className={`p-3.5 rounded-2xl border flex items-start justify-between gap-2.5 cursor-pointer transition min-w-0 ${
                             enabled
-                              ? 'bg-slate-50/70 border-emerald-200 hover:bg-emerald-50/40'
+                              ? 'bg-white border-emerald-200 hover:bg-emerald-50/40'
                               : 'bg-slate-100 border-slate-300 opacity-75'
                           }`}
                         >
-                          <div className="min-w-0">
-                            <span className="text-xs font-black text-[#0F2438] block">
+                          <div className="min-w-0 flex-1">
+                            <span className="text-xs font-black text-[#0F2438] block break-words whitespace-normal">
                               {isAr ? item.labelAr : item.labelEn}
                             </span>
-                            <span className="text-[10.5px] text-slate-500 block mt-0.5">
+                            <span className="text-[10.5px] text-slate-500 block mt-0.5 break-words whitespace-normal">
                               {isAr ? item.descAr : item.descEn}
                             </span>
                           </div>
@@ -980,67 +934,61 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                       );
                     })}
                   </div>
-
-                  {renderCardSaveFooter('permissions_visibility', () =>
-                    void saveCardConfig('permissions_visibility', {
-                      featureVisibility: draft.featureVisibility,
-                    })
-                  )}
                 </div>
               )}
-            </div>
 
-            {/* ================================================================= */}
-            {/* CARD 3: ACCOUNTS, SUB-ADMINS & PERSONAL EMAIL + EYE TOGGLES       */}
-            {/* ================================================================= */}
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-              <button
-                type="button"
-                onClick={() => toggleCard('accounts_security')}
-                className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 transition cursor-pointer text-start"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-[#9E7B33] flex items-center justify-center shrink-0">
-                    <Users className="w-4.5 h-4.5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-xs sm:text-sm font-black text-[#0F2438] truncate">
-                      {t(
-                        '3. إدارة الحسابات والمشرفين الفرعيين وربط الإيميل الشخصي',
-                        '3. Accounts, Sub-Admins & Personal Email Linking'
-                      )}
-                    </h3>
-                    <p className="text-[11px] text-slate-500 truncate">
-                      {t(
-                        'ربط الإيميل الشخصي للمدير العام، تغيير كلمة السر، وإدارة المشرفين مع زر العين لإظهار/إخفاء الكلمات السرية',
-                        'Link personal GM email, rotate PINs, and manage sub-admins with password visibility Eye toggles'
-                      )}
-                    </p>
-                  </div>
-                </div>
-                {openCards.accounts_security ? (
-                  <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                )}
-              </button>
-
-              {openCards.accounts_security && (
-                <div className="p-4 sm:p-5 border-t border-slate-200 space-y-5">
-                  {/* Personal Email & Backdrop */}
-                  <div className="rounded-xl border border-[#C6A052]/50 bg-[#C6A052]/5 p-3.5 space-y-3">
-                    <div className="flex items-center gap-2 text-xs font-black text-[#0F2438]">
-                      <Mail className="w-4 h-4 text-[#C6A052]" />
-                      <span>
-                        {t(
-                          'ربط الحساب الشخصي للمدير العام وخلفية الواجهة اليومية',
-                          'Linked Personal Manager Email & Daily Backdrop'
-                        )}
+              {/* 3. ACCOUNTS, SUB-ADMINS & SUPER ADMIN PROFILE */}
+              {activeCategoryModal === 'accounts_security' && (
+                <div className="space-y-4 min-w-0">
+                  <div className="rounded-2xl border border-[#C6A052]/60 bg-white p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-black text-[#0F2438]">
+                        <Mail className="w-4 h-4 text-[#C6A052] shrink-0" />
+                        <span className="break-words whitespace-normal">
+                          {t(
+                            'بيانات حساب المدير العام المرتبط وخلفية الواجهة اليومية',
+                            'Bound Primary Super Admin Profile & Executive Backdrop'
+                          )}
+                        </span>
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10.5px] font-black">
+                        {`${SUPER_ADMIN_DISPLAY_NAME} - ${SUPER_ADMIN_PRIMARY_PHONE}`}
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                      <div className="min-w-0">
+                        <label className="block font-bold text-slate-700 mb-1 break-words">
+                          {t('الاسم واللقب', 'Super Admin Name & Title')}
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.personalManagerName || SUPER_ADMIN_DISPLAY_NAME}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, personalManagerName: e.target.value }))
+                          }
+                          className="w-full min-w-0 px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold text-[#0F2438]"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <label className="block font-bold text-slate-700 mb-1 break-words">
+                          {t('الهاتف الرئيسي المرتبط', 'Primary Bound Phone')}
+                        </label>
+                        <div className="relative">
+                          <Phone className="w-3.5 h-3.5 text-slate-400 absolute top-2.5 start-2.5 pointer-events-none" />
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={draft.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE}
+                            onChange={(e) =>
+                              setDraft((prev) => ({ ...prev, personalManagerPhone: e.target.value }))
+                            }
+                            className="w-full min-w-0 ps-8 pe-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-[#0F2438]"
+                          />
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <label className="block font-bold text-slate-700 mb-1 break-words">
                           {t('البريد الشخصي المرتبط', 'Personal Linked Email')}
                         </label>
                         <input
@@ -1050,25 +998,12 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                           onChange={(e) =>
                             setDraft((prev) => ({ ...prev, personalManagerEmail: e.target.value }))
                           }
-                          className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-[#0F2438]"
+                          className="w-full min-w-0 px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-[#0F2438]"
                         />
                       </div>
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">
-                          {t('اسم العرض بالحساب الشخصي', 'Personal Mode Title')}
-                        </label>
-                        <input
-                          type="text"
-                          value={draft.personalManagerName}
-                          onChange={(e) =>
-                            setDraft((prev) => ({ ...prev, personalManagerName: e.target.value }))
-                          }
-                          className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">
-                          {t('خلفية الواجهة الشخصية للمدير', 'Executive Backdrop Theme')}
+                      <div className="min-w-0">
+                        <label className="block font-bold text-slate-700 mb-1 break-words">
+                          {t('خلفية الواجهة الشخصية', 'Executive Backdrop')}
                         </label>
                         <select
                           value={draft.personalBackdropTheme}
@@ -1078,7 +1013,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                               personalBackdropTheme: e.target.value as PersonalBackdropTheme,
                             }))
                           }
-                          className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold text-[#0F2438]"
+                          className="w-full min-w-0 px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold text-[#0F2438]"
                         >
                           <option value="royal_navy">{t('أزرق ملكي فاخر', 'Royal Navy')}</option>
                           <option value="emerald_oasis">{t('زمردي هادئ', 'Emerald Oasis')}</option>
@@ -1089,24 +1024,23 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                     </div>
                   </div>
 
-                  {/* Change GM PIN with Eye toggles */}
                   <form
                     onSubmit={handleChangeMasterPin}
-                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5"
+                    className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5"
                   >
-                    <h4 className="text-xs font-black text-[#0F2438] flex items-center gap-1.5">
-                      <KeyRound className="w-4 h-4 text-[#C6A052]" />
+                    <h4 className="text-xs font-black text-[#0F2438] flex items-center gap-1.5 break-words">
+                      <KeyRound className="w-4 h-4 text-[#C6A052] shrink-0" />
                       <span>{t('تغيير الرمز السري للمدير العام', 'Change General Manager PIN')}</span>
                     </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
-                      <div className="relative">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+                      <div className="relative min-w-0">
                         <input
                           type={showCurrentPin ? 'text' : 'password'}
                           dir="ltr"
                           value={currentPinDraft}
                           onChange={(e) => setCurrentPinDraft(e.target.value)}
                           placeholder={t('الرمز الحالي', 'Current PIN')}
-                          className="w-full ps-3 pe-8 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                          className="w-full min-w-0 ps-3 pe-8 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
                         />
                         <button
                           type="button"
@@ -1114,22 +1048,18 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                           className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-[#0F2438] cursor-pointer"
                           aria-label={t('إظهار أو إخفاء الرمز الحالي', 'Toggle current PIN')}
                         >
-                          {showCurrentPin ? (
-                            <EyeOff className="w-3.5 h-3.5" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5" />
-                          )}
+                          {showCurrentPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                         </button>
                       </div>
 
-                      <div className="relative">
+                      <div className="relative min-w-0">
                         <input
                           type={showNewPin ? 'text' : 'password'}
                           dir="ltr"
                           value={newPinDraft}
                           onChange={(e) => setNewPinDraft(e.target.value)}
                           placeholder={t('الرمز الجديد', 'New PIN')}
-                          className="w-full ps-3 pe-8 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                          className="w-full min-w-0 ps-3 pe-8 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
                         />
                         <button
                           type="button"
@@ -1137,22 +1067,18 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                           className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-[#0F2438] cursor-pointer"
                           aria-label={t('إظهار أو إخفاء الرمز الجديد', 'Toggle new PIN')}
                         >
-                          {showNewPin ? (
-                            <EyeOff className="w-3.5 h-3.5" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5" />
-                          )}
+                          {showNewPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                         </button>
                       </div>
 
-                      <div className="relative">
+                      <div className="relative min-w-0">
                         <input
                           type={showConfirmPin ? 'text' : 'password'}
                           dir="ltr"
                           value={confirmPinDraft}
                           onChange={(e) => setConfirmPinDraft(e.target.value)}
                           placeholder={t('تأكيد الرمز الجديد', 'Confirm PIN')}
-                          className="w-full ps-3 pe-8 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                          className="w-full min-w-0 ps-3 pe-8 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
                         />
                         <button
                           type="button"
@@ -1160,11 +1086,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                           className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-[#0F2438] cursor-pointer"
                           aria-label={t('إظهار أو إخفاء التأكيد', 'Toggle confirm PIN')}
                         >
-                          {showConfirmPin ? (
-                            <EyeOff className="w-3.5 h-3.5" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5" />
-                          )}
+                          {showConfirmPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                         </button>
                       </div>
 
@@ -1176,20 +1098,15 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                       </button>
                     </div>
                     {pinFeedback && (
-                      <p
-                        className={`text-[11px] font-bold ${
-                          pinFeedback.ok ? 'text-emerald-700' : 'text-red-700'
-                        }`}
-                      >
+                      <p className={`text-[11px] font-bold ${pinFeedback.ok ? 'text-emerald-700' : 'text-red-700'}`}>
                         {pinFeedback.text}
                       </p>
                     )}
                   </form>
 
-                  {/* Sub-Admins Section with Eye Toggle on every row */}
-                  <div className="space-y-3">
-                    <h4 className="text-xs font-black text-[#0F2438] flex items-center gap-1.5">
-                      <Shield className="w-4 h-4 text-[#0284C7]" />
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                    <h4 className="text-xs font-black text-[#0F2438] flex items-center gap-1.5 break-words whitespace-normal">
+                      <Shield className="w-4 h-4 text-[#0284C7] shrink-0" />
                       <span>
                         {t(
                           `المشرفون الفرعيون (${subAdmins.length}) — مع زر العين لعرض/إخفاء كلمات المرور`,
@@ -1205,16 +1122,16 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                           value={newSubName}
                           onChange={(e) => setNewSubName(e.target.value)}
                           placeholder={t('اسم المشرف الجديد', 'New Sub-Admin Name')}
-                          className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                          className="w-full min-w-0 px-3 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
                         />
-                        <div className="relative">
+                        <div className="relative min-w-0">
                           <input
                             type={showNewSubPin ? 'text' : 'password'}
                             dir="ltr"
                             value={newSubPin}
                             onChange={(e) => setNewSubPin(e.target.value)}
                             placeholder={t('الرمز السري (4+ أرقام)', 'PIN (4+ chars)')}
-                            className="w-full ps-3 pe-8 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                            className="w-full min-w-0 ps-3 pe-8 py-2 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
                           />
                           <button
                             type="button"
@@ -1222,11 +1139,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                             className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-[#0F2438] cursor-pointer"
                             aria-label={t('إظهار أو إخفاء الرمز', 'Toggle PIN visibility')}
                           >
-                            {showNewSubPin ? (
-                              <EyeOff className="w-3.5 h-3.5" />
-                            ) : (
-                              <Eye className="w-3.5 h-3.5" />
-                            )}
+                            {showNewSubPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                           </button>
                         </div>
                         <button
@@ -1234,7 +1147,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                           onClick={handleCreateSubAdmin}
                           className="px-3 py-2 rounded-lg bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] font-black flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <UserPlus className="w-3.5 h-3.5" />
+                          <UserPlus className="w-3.5 h-3.5 shrink-0" />
                           <span>{t('إضافة مشرف فرعي', 'Add Sub-Admin')}</span>
                         </button>
                       </div>
@@ -1264,11 +1177,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                     </div>
 
                     {subAdminFeedback && (
-                      <p
-                        className={`text-xs font-bold ${
-                          subAdminFeedback.ok ? 'text-emerald-700' : 'text-red-700'
-                        }`}
-                      >
+                      <p className={`text-xs font-bold ${subAdminFeedback.ok ? 'text-emerald-700' : 'text-red-700'}`}>
                         {subAdminFeedback.text}
                       </p>
                     )}
@@ -1281,7 +1190,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                         return (
                           <div
                             key={sa.id}
-                            className="rounded-xl border border-slate-200 bg-white p-3 space-y-2"
+                            className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-2"
                           >
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                               <input
@@ -1293,9 +1202,9 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                                     [sa.id]: e.target.value,
                                   }))
                                 }
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold text-[#0F2438]"
+                                className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold text-[#0F2438]"
                               />
-                              <div className="relative">
+                              <div className="relative min-w-0">
                                 <input
                                   type={isRevealed ? 'text' : 'password'}
                                   dir="ltr"
@@ -1306,7 +1215,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                                       [sa.id]: e.target.value,
                                     }))
                                   }
-                                  className="w-full ps-2.5 pe-8 py-1.5 rounded-lg border border-slate-300 font-mono text-[#0F2438]"
+                                  className="w-full min-w-0 ps-2.5 pe-8 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-[#0F2438]"
                                 />
                                 <button
                                   type="button"
@@ -1319,11 +1228,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                                   className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-[#0F2438] cursor-pointer"
                                   aria-label={t('إظهار أو إخفاء كلمة المرور', 'Show/hide password')}
                                 >
-                                  {isRevealed ? (
-                                    <EyeOff className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <Eye className="w-3.5 h-3.5" />
-                                  )}
+                                  {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                                 </button>
                               </div>
                               <div className="flex items-center gap-1.5 justify-end">
@@ -1352,7 +1257,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                               {ALL_ADMIN_PERMISSIONS.map((perm) => (
                                 <label
                                   key={perm}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-[10.5px] font-bold text-slate-700 cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-slate-200 text-[10.5px] font-bold text-slate-700 cursor-pointer"
                                 >
                                   <input
                                     type="checkbox"
@@ -1365,9 +1270,7 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                                     }}
                                     className="w-3 h-3 accent-[#0F2438]"
                                   />
-                                  <span>
-                                    {isAr ? PERMISSION_LABELS[perm].ar : PERMISSION_LABELS[perm].en}
-                                  </span>
+                                  <span>{isAr ? PERMISSION_LABELS[perm].ar : PERMISSION_LABELS[perm].en}</span>
                                 </label>
                               ))}
                             </div>
@@ -1376,479 +1279,514 @@ export const SuperAdminControlCenterModal: React.FC<SuperAdminControlCenterModal
                       })}
                     </div>
                   </div>
-
-                  {renderCardSaveFooter('accounts_security', () =>
-                    void saveCardConfig(
-                      'accounts_security',
-                      {
-                        personalManagerEmail:
-                          draft.personalManagerEmail?.trim() || DEFAULT_PERSONAL_MANAGER_EMAIL,
-                        personalManagerName: draft.personalManagerName,
-                        personalBackdropTheme: draft.personalBackdropTheme,
-                      },
-                      async () => {
-                        await syncSuperAdminEmailCloud(
-                          draft.personalManagerEmail?.trim() || DEFAULT_PERSONAL_MANAGER_EMAIL
-                        );
-                      }
-                    )
-                  )}
                 </div>
               )}
-            </div>
 
-            {/* ================================================================= */}
-            {/* CARD 4: CLOUD INTEGRATIONS & GOOGLE KEYS (DRIVE, GEMINI, FCM)     */}
-            {/* ================================================================= */}
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-              <button
-                type="button"
-                onClick={() => toggleCard('cloud_integrations')}
-                className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 transition cursor-pointer text-start"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0">
-                    <Cloud className="w-4.5 h-4.5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-xs sm:text-sm font-black text-[#0F2438] truncate">
-                      {t(
-                        '4. إدارة مفاتيح الربط السحابي وأكواد جوجل والنسخ الاحتياطي',
-                        '4. Cloud Connectors, Google Keys & Backups'
-                      )}
-                    </h3>
-                    <p className="text-[11px] text-slate-500 truncate">
-                      {t(
-                        'روابط Google Drive للمزامنة، مفتاح Google AI / Gemini، مفتاح الإشعارات VAPID، والنسخ الاحتياطي',
-                        'Google Drive sync URLs, Gemini API key, Push VAPID key & backup archive'
-                      )}
-                    </p>
-                  </div>
-                </div>
-                {openCards.cloud_integrations ? (
-                  <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                )}
-              </button>
-
-              {openCards.cloud_integrations && (
-                <div className="p-4 sm:p-5 border-t border-slate-200 space-y-4 text-xs">
-                  <div>
-                    <label className="block font-bold text-[#0F2438] mb-1">
-                      {t(
-                        'رابط Google Drive Web App الرئيسي للمزامنة وحفظ المستندات',
-                        'Primary Google Drive Web App URL'
-                      )}
-                    </label>
-                    <input
-                      type="url"
-                      dir="ltr"
-                      value={draft.primaryDriveWebAppUrl}
-                      onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, primaryDriveWebAppUrl: e.target.value }))
-                      }
-                      placeholder={DEFAULT_PRIMARY_DRIVE_WEBAPP_URL}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-[#0F2438]"
-                    />
-                  </div>
-
-                  {/* Additional Drive Endpoints */}
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-                    <span className="font-black text-[#0F2438] block">
-                      {t('روابط Google Drive إضافية (اختياري)', 'Additional Google Drive Endpoints')}
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <input
-                        type="text"
-                        value={newDriveLabel}
-                        onChange={(e) => setNewDriveLabel(e.target.value)}
-                        placeholder={t('اسم التخزين (مثلاً: أرشيف الشنغن)', 'Storage Label')}
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
-                      />
+              {/* 4. CLOUD INTEGRATIONS & GOOGLE KEYS */}
+              {activeCategoryModal === 'cloud_integrations' && (
+                <div className="space-y-4 text-xs min-w-0">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                    <div className="min-w-0">
+                      <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                        {t(
+                          'رابط Google Drive Web App الرئيسي للمزامنة وحفظ المستندات',
+                          'Primary Google Drive Web App URL'
+                        )}
+                      </label>
                       <input
                         type="url"
                         dir="ltr"
-                        value={newDriveUrl}
-                        onChange={(e) => setNewDriveUrl(e.target.value)}
-                        placeholder="https://script.google.com/macros/s/..."
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-[#0F2438]"
+                        value={draft.primaryDriveWebAppUrl}
+                        onChange={(e) =>
+                          setDraft((prev) => ({ ...prev, primaryDriveWebAppUrl: e.target.value }))
+                        }
+                        placeholder={DEFAULT_PRIMARY_DRIVE_WEBAPP_URL}
+                        className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 font-mono text-[#0F2438]"
                       />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!newDriveUrl.trim().startsWith('https://')) return;
-                          setDraft((prev) => ({
-                            ...prev,
-                            additionalDriveWebApps: [
-                              ...(prev.additionalDriveWebApps || []),
-                              {
-                                id: `drv-${Date.now()}`,
-                                label: newDriveLabel.trim() || 'Drive Extra',
-                                url: newDriveUrl.trim(),
-                                scope: 'all',
-                                enabled: true,
-                              },
-                            ],
-                          }));
-                          setNewDriveLabel('');
-                          setNewDriveUrl('');
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-[#0F2438] text-[#E5C887] font-black cursor-pointer"
-                      >
-                        {t('إضافة رابط Drive', 'Add Drive Endpoint')}
-                      </button>
                     </div>
-                    {(draft.additionalDriveWebApps || []).map((ep) => (
-                      <div
-                        key={ep.id}
-                        className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-bold text-[#0F2438] block truncate">{ep.label}</span>
-                          <span className="text-[10.5px] font-mono text-slate-500 block truncate" dir="ltr">
-                            {ep.url}
-                          </span>
-                        </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                      <span className="font-black text-[#0F2438] block break-words">
+                        {t('روابط Google Drive إضافية (اختياري)', 'Additional Google Drive Endpoints')}
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          value={newDriveLabel}
+                          onChange={(e) => setNewDriveLabel(e.target.value)}
+                          placeholder={t('اسم التخزين (مثلاً: أرشيف الشنغن)', 'Storage Label')}
+                          className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[#0F2438]"
+                        />
+                        <input
+                          type="url"
+                          dir="ltr"
+                          value={newDriveUrl}
+                          onChange={(e) => setNewDriveUrl(e.target.value)}
+                          placeholder="https://script.google.com/macros/s/..."
+                          className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-[#0F2438]"
+                        />
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            if (!newDriveUrl.trim().startsWith('https://')) return;
                             setDraft((prev) => ({
                               ...prev,
-                              additionalDriveWebApps: (prev.additionalDriveWebApps || []).filter(
-                                (item) => item.id !== ep.id
-                              ),
-                            }))
-                          }
-                          className="text-red-600 hover:text-red-800 cursor-pointer shrink-0"
+                              additionalDriveWebApps: [
+                                ...(prev.additionalDriveWebApps || []),
+                                {
+                                  id: `drv-${Date.now()}`,
+                                  label: newDriveLabel.trim() || 'Drive Extra',
+                                  url: newDriveUrl.trim(),
+                                  scope: 'all',
+                                  enabled: true,
+                                },
+                              ],
+                            }));
+                            setNewDriveLabel('');
+                            setNewDriveUrl('');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#0F2438] text-[#E5C887] font-black cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          {t('إضافة رابط Drive', 'Add Drive Endpoint')}
                         </button>
                       </div>
-                    ))}
-                  </div>
-
-                  {/* Gemini + VAPID Keys */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('مفتاح Google AI Studio / Gemini API', 'Google AI Studio / Gemini API Key')}
-                      </label>
-                      <div className="relative">
-                        <input
-                          type={showGeminiKey ? 'text' : 'password'}
-                          dir="ltr"
-                          value={draft.geminiApiKey || ''}
-                          onChange={(e) =>
-                            setDraft((prev) => ({ ...prev, geminiApiKey: e.target.value }))
-                          }
-                          placeholder="AIzaSy..."
-                          className="w-full ps-3 pe-9 py-2 rounded-xl border border-slate-300 font-mono text-[#0F2438]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowGeminiKey((v) => !v)}
-                          className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-[#0F2438] cursor-pointer"
-                          aria-label={t('إظهار أو إخفاء المفتاح', 'Toggle Gemini Key')}
+                      {(draft.additionalDriveWebApps || []).map((ep) => (
+                        <div
+                          key={ep.id}
+                          className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 min-w-0"
                         >
-                          {showGeminiKey ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('مفتاح إشعارات FCM VAPID Key', 'Push Notifications FCM VAPID Key')}
-                      </label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={draft.fcmVapidKey || ''}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, fcmVapidKey: e.target.value }))
-                        }
-                        placeholder="B..."
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-[#0F2438]"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Retention + Backup JSON */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-700">
-                        {t('الاحتفاظ بالمرفقات المكتملة:', 'Retention Window:')}
-                      </span>
-                      {([30, 60, 90] as RetentionDaysOption[]).map((days) => (
-                        <button
-                          key={days}
-                          type="button"
-                          onClick={() => setDraft((prev) => ({ ...prev, retentionDays: days }))}
-                          className={`px-3 py-1 rounded-lg font-black border cursor-pointer tabular-nums ${
-                            draft.retentionDays === days
-                              ? 'bg-[#0F2438] text-[#E5C887] border-[#0F2438]'
-                              : 'bg-white text-slate-700 border-slate-300'
-                          }`}
-                        >
-                          {days} {t('يوم', 'd')}
-                        </button>
+                          <div className="min-w-0 flex-1">
+                            <span className="font-bold text-[#0F2438] block break-words">{ep.label}</span>
+                            <span className="text-[10.5px] font-mono text-slate-500 block break-all" dir="ltr">
+                              {ep.url}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                additionalDriveWebApps: (prev.additionalDriveWebApps || []).filter(
+                                  (item) => item.id !== ep.id
+                                ),
+                              }))
+                            }
+                            className="text-red-600 hover:text-red-800 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       ))}
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={handleExportBackup}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 font-black flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{t('تصدير نسخة احتياطية كاملة (JSON)', 'Export Full JSON Backup')}</span>
-                    </button>
                   </div>
 
-                  {renderCardSaveFooter('cloud_integrations', () =>
-                    void saveCardConfig('cloud_integrations', {
-                      primaryDriveWebAppUrl: draft.primaryDriveWebAppUrl,
-                      additionalDriveWebApps: draft.additionalDriveWebApps,
-                      geminiApiKey: draft.geminiApiKey,
-                      fcmVapidKey: draft.fcmVapidKey,
-                      retentionDays: draft.retentionDays,
-                    })
-                  )}
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('مفتاح Google AI Studio / Gemini API', 'Google AI Studio / Gemini API Key')}
+                        </label>
+                        <div className="relative min-w-0">
+                          <input
+                            type={showGeminiKey ? 'text' : 'password'}
+                            dir="ltr"
+                            value={draft.geminiApiKey || ''}
+                            onChange={(e) =>
+                              setDraft((prev) => ({ ...prev, geminiApiKey: e.target.value }))
+                            }
+                            placeholder="AIzaSy..."
+                            className="w-full min-w-0 ps-3 pe-9 py-2 rounded-xl border border-slate-300 font-mono text-[#0F2438]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowGeminiKey((v) => !v)}
+                            className="absolute inset-y-0 end-2 flex items-center text-slate-500 hover:text-[#0F2438] cursor-pointer"
+                            aria-label={t('إظهار أو إخفاء المفتاح', 'Toggle Gemini Key')}
+                          >
+                            {showGeminiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('مفتاح إشعارات FCM VAPID Key', 'Push Notifications FCM VAPID Key')}
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={draft.fcmVapidKey || ''}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, fcmVapidKey: e.target.value }))
+                          }
+                          placeholder="B..."
+                          className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 font-mono text-[#0F2438]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-700">
+                          {t('الاحتفاظ بالمرفقات المكتملة:', 'Retention Window:')}
+                        </span>
+                        {([30, 60, 90] as RetentionDaysOption[]).map((days) => (
+                          <button
+                            key={days}
+                            type="button"
+                            onClick={() => setDraft((prev) => ({ ...prev, retentionDays: days }))}
+                            className={`px-3 py-1 rounded-lg font-black border cursor-pointer tabular-nums ${
+                              draft.retentionDays === days
+                                ? 'bg-[#0F2438] text-[#E5C887] border-[#0F2438]'
+                                : 'bg-white text-slate-700 border-slate-300'
+                            }`}
+                          >
+                            {days} {t('يوم', 'd')}
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleExportBackup}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 font-black flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t('تصدير نسخة احتياطية كاملة (JSON)', 'Export Full JSON Backup')}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
-            </div>
 
-            {/* ================================================================= */}
-            {/* CARD 5: BRAND IDENTITY, COLORS, LOGO & CONTACT / WHATSAPP         */}
-            {/* ================================================================= */}
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+              {/* 5. BRAND IDENTITY, COLORS & CONTACT INFO */}
+              {activeCategoryModal === 'brand_identity_contact' && (
+                <div className="space-y-4 text-xs min-w-0">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                    <h4 className="text-xs sm:text-sm font-black text-[#0F2438] break-words">
+                      {t('الهوية البصرية والألوان والشعار', 'Visual Identity, Colors & Logo')}
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('اللون الأساسي للمنصة', 'Brand Primary Color')}
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={sanitizeHexColor(
+                              draft.brandPrimaryColor,
+                              DEFAULT_SITE_CONFIG.brandPrimaryColor
+                            )}
+                            onChange={(e) =>
+                              setDraft((prev) => ({ ...prev, brandPrimaryColor: e.target.value }))
+                            }
+                            className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer bg-white shrink-0"
+                          />
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={draft.brandPrimaryColor}
+                            onChange={(e) =>
+                              setDraft((prev) => ({ ...prev, brandPrimaryColor: e.target.value }))
+                            }
+                            className="flex-1 min-w-0 px-2.5 py-2 rounded-lg border border-slate-300 font-mono text-[#0F2438]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('لون التمييز الثانوي (الذهبي)', 'Brand Accent Color')}
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={sanitizeHexColor(
+                              draft.brandAccentColor,
+                              DEFAULT_SITE_CONFIG.brandAccentColor
+                            )}
+                            onChange={(e) =>
+                              setDraft((prev) => ({ ...prev, brandAccentColor: e.target.value }))
+                            }
+                            className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer bg-white shrink-0"
+                          />
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={draft.brandAccentColor}
+                            onChange={(e) =>
+                              setDraft((prev) => ({ ...prev, brandAccentColor: e.target.value }))
+                            }
+                            className="flex-1 min-w-0 px-2.5 py-2 rounded-lg border border-slate-300 font-mono text-[#0F2438]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('رابط الشعار المخصص (HTTPS اختياري)', 'Custom Logo URL (HTTPS optional)')}
+                        </label>
+                        <input
+                          type="url"
+                          dir="ltr"
+                          value={draft.brandLogoUrl || ''}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, brandLogoUrl: e.target.value }))
+                          }
+                          placeholder={t('فارغ = الشعار الافتراضي المعتمد', 'Blank = default official logo')}
+                          className="w-full min-w-0 px-3 py-2 rounded-lg border border-slate-300 font-mono text-[#0F2438]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                    <h4 className="text-xs sm:text-sm font-black text-[#0F2438] break-words">
+                      {t('أرقام الواتساب والاتصال والبريد الرسمي', 'WhatsApp, Phone & Official Email')}
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('رقم الهاتف الرسمي للاتصال', 'Official Contact Phone')}
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={draft.phoneNumber}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, phoneNumber: e.target.value }))
+                          }
+                          className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('رقم واتساب خدمة العملاء الرئيسي', 'Primary Support WhatsApp')}
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={draft.whatsappNumber}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, whatsappNumber: e.target.value }))
+                          }
+                          placeholder="201128440008"
+                          className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 font-mono text-[#0F2438]"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('رقم واتساب احتياطي / إضافي', 'Secondary WhatsApp (Optional)')}
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={draft.secondaryWhatsappNumber || ''}
+                          onChange={(e) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              secondaryWhatsappNumber: e.target.value,
+                            }))
+                          }
+                          placeholder="201..."
+                          className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 font-mono text-[#0F2438]"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('البريد الإلكتروني الرسمي', 'Official Email')}
+                        </label>
+                        <input
+                          type="email"
+                          dir="ltr"
+                          value={draft.officialEmail}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, officialEmail: e.target.value }))
+                          }
+                          placeholder={TravelRepository.OFFICIAL_EMAIL}
+                          className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('ساعات العمل (عربي)', 'Working Hours (Arabic)')}
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.workingHoursAr}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, workingHoursAr: e.target.value }))
+                          }
+                          className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block font-bold text-[#0F2438] mb-1 break-words">
+                          {t('ساعات العمل (إنجليزي)', 'Working Hours (English)')}
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={draft.workingHoursEn}
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, workingHoursEn: e.target.value }))
+                          }
+                          className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </fieldset>
+          </div>
+
+          {/* Sticky Bottom Save Bar */}
+          <div className="shrink-0 border-t border-slate-200 bg-white px-3.5 sm:px-6 py-3 space-y-2 max-w-full overflow-x-hidden">
+            {fb && (
+              <div
+                className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+                  fb.ok
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                {fb.ok ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                )}
+                <span className="break-words whitespace-normal min-w-0">{fb.text}</span>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => toggleCard('brand_identity_contact')}
-                className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 transition cursor-pointer text-start"
+                onClick={() => setActiveCategoryModal(null)}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0F2438] text-xs font-black flex items-center gap-1.5 cursor-pointer transition"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-amber-50 border border-[#C6A052]/50 text-[#0F2438] flex items-center justify-center shrink-0">
-                    <Palette className="w-4.5 h-4.5 text-[#C6A052]" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-xs sm:text-sm font-black text-[#0F2438] truncate">
-                      {t(
-                        '5. إدارة الهوية البصرية والألوان والشعار وبيانات التواصل وأرقام الواتساب',
-                        '5. Visual Brand Identity, Colors, Logo & WhatsApp Contacts'
-                      )}
-                    </h3>
-                    <p className="text-[11px] text-slate-500 truncate">
-                      {t(
-                        'الألوان الرئيسية والذهبية، رابط الشعار المخصص، أرقام الواتساب والاتصال، البريد الرسمي وساعات العمل',
-                        'Brand colors, custom logo URL, WhatsApp & phone numbers, official email & working hours'
-                      )}
-                    </p>
-                  </div>
-                </div>
-                {openCards.brand_identity_contact ? (
-                  <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                )}
+                <BackArrowIcon className="w-4 h-4 shrink-0" />
+                <span>{t('رجوع لمركز التحكم', 'Back to Control Center')}</span>
               </button>
 
-              {openCards.brand_identity_contact && (
-                <div className="p-4 sm:p-5 border-t border-slate-200 space-y-4 text-xs">
-                  {/* Brand Colors & Logo */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('اللون الأساسي للمنصة', 'Brand Primary Color')}
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="color"
-                          value={sanitizeHexColor(
-                            draft.brandPrimaryColor,
-                            DEFAULT_SITE_CONFIG.brandPrimaryColor
-                          )}
-                          onChange={(e) =>
-                            setDraft((prev) => ({ ...prev, brandPrimaryColor: e.target.value }))
-                          }
-                          className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer bg-white"
-                        />
-                        <input
-                          type="text"
-                          dir="ltr"
-                          value={draft.brandPrimaryColor}
-                          onChange={(e) =>
-                            setDraft((prev) => ({ ...prev, brandPrimaryColor: e.target.value }))
-                          }
-                          className="flex-1 px-2.5 py-2 rounded-lg border border-slate-300 font-mono text-[#0F2438]"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('لون التمييز الثانوي (الذهبي)', 'Brand Accent Color')}
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="color"
-                          value={sanitizeHexColor(
-                            draft.brandAccentColor,
-                            DEFAULT_SITE_CONFIG.brandAccentColor
-                          )}
-                          onChange={(e) =>
-                            setDraft((prev) => ({ ...prev, brandAccentColor: e.target.value }))
-                          }
-                          className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer bg-white"
-                        />
-                        <input
-                          type="text"
-                          dir="ltr"
-                          value={draft.brandAccentColor}
-                          onChange={(e) =>
-                            setDraft((prev) => ({ ...prev, brandAccentColor: e.target.value }))
-                          }
-                          className="flex-1 px-2.5 py-2 rounded-lg border border-slate-300 font-mono text-[#0F2438]"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('رابط الشعار المخصص (HTTPS اختياري)', 'Custom Logo URL (HTTPS optional)')}
-                      </label>
-                      <input
-                        type="url"
-                        dir="ltr"
-                        value={draft.brandLogoUrl || ''}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, brandLogoUrl: e.target.value }))
-                        }
-                        placeholder={t('فارغ = الشعار الافتراضي المعتمد', 'Blank = default official logo')}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-[#0F2438]"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Contact & WhatsApp Numbers */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('رقم الهاتف الرسمي للاتصال', 'Official Contact Phone')}
-                      </label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={draft.phoneNumber}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, phoneNumber: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('رقم واتساب خدمة العملاء الرئيسي', 'Primary Support WhatsApp')}
-                      </label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={draft.whatsappNumber}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, whatsappNumber: e.target.value }))
-                        }
-                        placeholder="201128440008"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-[#0F2438]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('رقم واتساب احتياطي / إضافي', 'Secondary WhatsApp (Optional)')}
-                      </label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={draft.secondaryWhatsappNumber || ''}
-                        onChange={(e) =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            secondaryWhatsappNumber: e.target.value,
-                          }))
-                        }
-                        placeholder="201..."
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-[#0F2438]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('البريد الإلكتروني الرسمي', 'Official Email')}
-                      </label>
-                      <input
-                        type="email"
-                        dir="ltr"
-                        value={draft.officialEmail}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, officialEmail: e.target.value }))
-                        }
-                        placeholder={TravelRepository.OFFICIAL_EMAIL}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('ساعات العمل (عربي)', 'Working Hours (Arabic)')}
-                      </label>
-                      <input
-                        type="text"
-                        value={draft.workingHoursAr}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, workingHoursAr: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-bold text-[#0F2438] mb-1">
-                        {t('ساعات العمل (إنجليزي)', 'Working Hours (English)')}
-                      </label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={draft.workingHoursEn}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, workingHoursEn: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-[#0F2438]"
-                      />
-                    </div>
-                  </div>
-
-                  {renderCardSaveFooter('brand_identity_contact', () =>
-                    void saveCardConfig('brand_identity_contact', {
-                      brandPrimaryColor: draft.brandPrimaryColor,
-                      brandAccentColor: draft.brandAccentColor,
-                      brandLogoUrl: draft.brandLogoUrl,
-                      phoneNumber: draft.phoneNumber,
-                      whatsappNumber: draft.whatsappNumber,
-                      secondaryWhatsappNumber: draft.secondaryWhatsappNumber,
-                      officialEmail: draft.officialEmail,
-                      workingHoursAr: draft.workingHoursAr,
-                      workingHoursEn: draft.workingHoursEn,
-                    })
-                  )}
-                </div>
-              )}
+              <button
+                type="button"
+                disabled={!isCenterUnlocked || isThisSaving}
+                onClick={handleSaveActiveModal}
+                data-testid="standalone-modal-save-btn"
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#0F2438] hover:bg-[#163B65] disabled:opacity-50 text-[#E5C887] text-xs font-black flex items-center gap-2 shadow-sm cursor-pointer transition"
+              >
+                {isThisSaving ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Save className="w-4 h-4 shrink-0" />
+                )}
+                <span className="break-words">
+                  {t('💾 حفظ التعديلات وتطبيقها فوراً', '💾 Save & Apply Changes Immediately')}
+                </span>
+              </button>
             </div>
-          </fieldset>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VIEW 2: MAIN CONTROL CENTER HUB (5 CLEAN CLICKABLE ACTION CARDS)
+  // =========================================================================
+  return (
+    <div
+      className="fixed inset-0 z-[75] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150 overflow-x-hidden"
+      onClick={onClose}
+    >
+      <div
+        dir={dir}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('مركز التحكم والإعدادات الشاملة', 'Super Admin Control Center')}
+        data-testid="control-center-hub-modal"
+        className="bg-[#F8FAFC] rounded-3xl w-full max-w-4xl max-w-[calc(100vw-1rem)] max-h-[92vh] flex flex-col border-2 border-[#C6A052] shadow-2xl overflow-hidden overflow-x-hidden text-start"
+      >
+        {/* Top Modal Header */}
+        <div className="bg-gradient-to-l from-[#0A1926] via-[#0F2438] to-[#163B65] text-white px-4 sm:px-6 py-4 flex items-center justify-between gap-3 border-b-2 border-[#C6A052]/60 shrink-0 max-w-full">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 rounded-xl bg-[#C6A052]/20 border border-[#C6A052]/70 text-[#E5C887] flex items-center justify-center shrink-0">
+              <Settings className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm sm:text-lg font-black text-white break-words whitespace-normal">
+                {t(
+                  '⚙️ مركز التحكم والإعدادات الشاملة للمدير العام',
+                  '⚙️ Super Admin Control Center'
+                )}
+              </h2>
+              <p className="text-[11px] text-slate-300 break-words whitespace-normal mt-0.5">
+                {t(
+                  `الحساب المرتبط: ${SUPER_ADMIN_DISPLAY_NAME} (${SUPER_ADMIN_PRIMARY_PHONE}) — اختر أي بطاقة لفتح إعداداتها في نافذة مستقلة`,
+                  `Bound Account: ${SUPER_ADMIN_DISPLAY_NAME} (${SUPER_ADMIN_PRIMARY_PHONE}) — click any card to open its dedicated settings view`
+                )}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+            aria-label={t('إغلاق', 'Close')}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Scrollable Body — Zero Accordions, Zero Horizontal Overflow */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-6 space-y-4 min-w-0">
+          {/* Top One-Click Security Lock Toggle */}
+          {renderOneClickLockBar()}
+
+          {/* 5 Clean Clickable Action Cards */}
+          <div className="grid grid-cols-1 gap-3 min-w-0 max-w-full">
+            {CATEGORY_CARDS.map((card) => {
+              const CardIcon = card.Icon;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => setActiveCategoryModal(card.id)}
+                  data-testid={`control-card-${card.id}`}
+                  className="w-full max-w-full min-w-0 bg-white hover:bg-slate-50 border border-slate-200 hover:border-[#C6A052] rounded-2xl p-4 sm:p-5 shadow-xs hover:shadow-md transition flex items-center justify-between gap-3 cursor-pointer text-start group"
+                >
+                  <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+                    <div
+                      className={`w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 ${card.iconBgCls} ${card.iconTextCls}`}
+                    >
+                      <CardIcon className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <h3 className="text-xs sm:text-sm font-black text-[#0F2438] break-words whitespace-normal leading-snug">
+                        {isAr ? card.titleAr : card.titleEn}
+                      </h3>
+                      <p className="text-[11px] sm:text-xs text-slate-600 break-words whitespace-normal leading-relaxed">
+                        {isAr ? card.descAr : card.descEn}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="w-9 h-9 rounded-xl bg-slate-100 group-hover:bg-[#0F2438] text-[#0F2438] group-hover:text-[#E5C887] flex items-center justify-center shrink-0 transition">
+                    <DirectionArrow className="w-4 h-4" />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

@@ -19,7 +19,12 @@ import {
   setSyncedMasterPinHash,
   verifyAdminPin,
 } from './travelerStore';
-import { DEFAULT_PERSONAL_MANAGER_EMAIL, getSiteConfig } from './siteConfigStore';
+import {
+  DEFAULT_PERSONAL_MANAGER_EMAIL,
+  SUPER_ADMIN_DISPLAY_NAME,
+  SUPER_ADMIN_PRIMARY_PHONE,
+  getSiteConfig,
+} from './siteConfigStore';
 
 const SUB_ADMINS_STORAGE_KEY = 'masarik_sub_admins_v1';
 const ADMIN_SESSION_STORAGE_KEY = 'masarik_admin_session_v1';
@@ -245,11 +250,14 @@ export async function saveAdminFcmTokenCloud(
       savedAdminDoc = true;
     } else if (docId === 'master') {
       const defaultPin = getAdminPin();
-      const linkedEmail = getSiteConfig().personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
+      const cfg = getSiteConfig();
+      const linkedEmail = cfg.personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
+      const linkedPhone = cfg.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE;
       await setDoc(ref, {
         id: 'master',
         role: 'super_admin',
-        name: 'المدير العام',
+        name: SUPER_ADMIN_DISPLAY_NAME,
+        phone: linkedPhone,
         email: linkedEmail,
         pinHash: sha256Hex(defaultPin),
         permissions: [...ALL_ADMIN_PERMISSIONS],
@@ -360,6 +368,8 @@ export function subscribeAdminsCloud(): () => void {
           id?: string;
           role?: string;
           name?: string;
+          phone?: string;
+          email?: string;
           pinHash?: string;
           pin?: string;
           permissions?: AdminPermission[];
@@ -370,6 +380,25 @@ export function subscribeAdminsCloud(): () => void {
           hasMaster = true;
           if (data.pinHash && /^[a-f0-9]{64}$/.test(data.pinHash)) {
             setSyncedMasterPinHash(data.pinHash);
+          }
+          const cfg = getSiteConfig();
+          const expectedEmail = cfg.personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
+          const expectedPhone = cfg.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE;
+          if (
+            data.name !== SUPER_ADMIN_DISPLAY_NAME ||
+            data.phone !== expectedPhone ||
+            data.email !== expectedEmail
+          ) {
+            void setDoc(
+              doc(db, 'admins', docSnap.id),
+              {
+                name: SUPER_ADMIN_DISPLAY_NAME,
+                phone: expectedPhone,
+                email: expectedEmail,
+                updatedAt: new Date().toISOString(),
+              },
+              { merge: true }
+            ).catch(() => {});
           }
         } else if (data.role === 'sub_admin') {
           cloudSubs.push({
@@ -385,11 +414,14 @@ export function subscribeAdminsCloud(): () => void {
       if (!hasMaster && !masterSeedAttempted) {
         masterSeedAttempted = true;
         const defaultPin = getAdminPin();
-        const linkedEmail = getSiteConfig().personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
+        const cfg = getSiteConfig();
+        const linkedEmail = cfg.personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
+        const linkedPhone = cfg.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE;
         void setDoc(doc(db, 'admins', 'master'), {
           id: 'master',
           role: 'super_admin',
-          name: 'المدير العام',
+          name: SUPER_ADMIN_DISPLAY_NAME,
+          phone: linkedPhone,
           email: linkedEmail,
           pinHash: sha256Hex(defaultPin),
           permissions: [...ALL_ADMIN_PERMISSIONS],
@@ -537,6 +569,15 @@ export function getActiveAdminSession(): AdminSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as AdminSession;
     if (!parsed || !parsed.role) return null;
+    if (parsed.role === 'super_admin') {
+      const cfg = getSiteConfig();
+      return {
+        ...parsed,
+        name: SUPER_ADMIN_DISPLAY_NAME,
+        phone: cfg.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE,
+        email: parsed.email || cfg.personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL,
+      };
+    }
     return parsed;
   } catch {
     return null;
@@ -571,11 +612,14 @@ export function authenticateAdminPin(
 
   // 1. Check General Manager PIN (against cloud-synced hash)
   if (verifyAdminPin(cleanPin)) {
-    const linkedEmail = getSiteConfig().personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
+    const cfg = getSiteConfig();
+    const linkedEmail = cfg.personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
+    const linkedPhone = cfg.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE;
     const session: AdminSession = {
       role: 'super_admin',
       adminId: 'super_admin',
-      name: lang === 'en' ? 'General Manager' : 'المدير العام',
+      name: SUPER_ADMIN_DISPLAY_NAME,
+      phone: linkedPhone,
       email: linkedEmail,
       permissions: [...ALL_ADMIN_PERMISSIONS],
       loggedInAt: new Date().toISOString(),
@@ -614,14 +658,19 @@ export function authenticateAdminPin(
   };
 }
 
-export async function syncSuperAdminEmailCloud(email: string): Promise<void> {
+export async function syncSuperAdminEmailCloud(email: string, phone?: string): Promise<void> {
   const cleanEmail = String(email || DEFAULT_PERSONAL_MANAGER_EMAIL).trim().slice(0, 160);
+  const cleanPhone = String(phone || getSiteConfig().personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE)
+    .trim()
+    .slice(0, 40);
   try {
     await setDoc(
       doc(db, 'admins', 'master'),
       {
         id: 'master',
         role: 'super_admin',
+        name: SUPER_ADMIN_DISPLAY_NAME,
+        phone: cleanPhone,
         email: cleanEmail,
         updatedAt: new Date().toISOString(),
       },
@@ -629,7 +678,12 @@ export async function syncSuperAdminEmailCloud(email: string): Promise<void> {
     );
     const active = getActiveAdminSession();
     if (active && active.role === 'super_admin') {
-      saveActiveAdminSession({ ...active, email: cleanEmail });
+      saveActiveAdminSession({
+        ...active,
+        name: SUPER_ADMIN_DISPLAY_NAME,
+        phone: cleanPhone,
+        email: cleanEmail,
+      });
     }
   } catch (error) {
     console.warn('Could not sync master admin personal email:', error);

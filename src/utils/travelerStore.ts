@@ -51,7 +51,9 @@ import {
 import { OperationType, db, handleFirestoreError, sha256Hex } from '../firebase';
 import {
   INACTIVITY_LOCK_DURATION_MS,
+  clearSavedClientPhone,
   getDeviceFingerprint,
+  getSavedClientPhone,
   isDeviceInTrustedList,
   markSessionExpiredNotice,
   readStoredSessionMeta,
@@ -1330,10 +1332,36 @@ export function subscribeActiveTravelerCloud(phone: string | null): () => void {
   }
 
   const path = `clients/${normalized}`;
+  let hadCloudDoc = false;
   return onSnapshot(
     doc(db, 'clients', normalized),
     (snap) => {
-      if (!snap.exists()) return;
+      if (!snap.exists()) {
+        const meta = readStoredSessionMeta();
+        const localProfile = getAllTravelers()[normalized];
+        const existedBefore =
+          hadCloudDoc || Boolean(meta?.cloudRegistered) || Boolean(localProfile);
+        if (
+          !snap.metadata?.fromCache &&
+          existedBefore &&
+          (!meta || Date.now() - meta.startedAt > 2500)
+        ) {
+          const all = getAllTravelers();
+          if (all[normalized]) {
+            delete all[normalized];
+            saveAllTravelersLocalOnly(all);
+          }
+          if (getSavedClientPhone() === normalized) {
+            clearSavedClientPhone();
+          }
+          if (getPendingVerificationPhone() === normalized) {
+            setPendingVerificationPhone(null);
+          }
+          logoutTravelerSession('manual');
+        }
+        return;
+      }
+      hadCloudDoc = true;
       const cloudProfile = snap.data() as TravelerProfile;
       const all = getAllTravelers();
       const merged = mergeCloudClientWithLocal(cloudProfile, all[normalized]);
@@ -6567,23 +6595,77 @@ export async function deleteFamilyMemberCloud(
   return updated;
 }
 
-export function deleteTravelerProfile(rawPhone: string): boolean {
+async function wipeClientCloudRecords(
+  normalizedPhone: string,
+  rawPhone: string
+): Promise<void> {
+  const keysToDelete = Array.from(
+    new Set(
+      [normalizedPhone, String(rawPhone || '').trim()].filter(
+        (k) => k && !k.includes('/')
+      )
+    )
+  );
+
+  for (const key of keysToDelete) {
+    const clientPath = `clients/${key}`;
+    try {
+      await deleteDoc(doc(db, 'clients', key));
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.toLowerCase().includes('permission')) {
+        handleFirestoreError(error, OperationType.DELETE, clientPath);
+      }
+      console.warn('Cloud delete client deferred:', msg);
+    }
+
+    await deleteDoc(doc(db, 'order_status', key)).catch(() => {});
+
+    try {
+      const messagesSnap = await getDocs(collection(db, 'chats', key, 'messages'));
+      for (const msgDoc of messagesSnap.docs) {
+        await deleteDoc(msgDoc.ref).catch(() => {});
+      }
+    } catch {
+      // Ignore if chat messages subcollection does not exist
+    }
+
+    await deleteDoc(doc(db, 'chats', key)).catch(() => {});
+  }
+}
+
+export async function deleteTravelerProfilePermanentlyCloud(
+  rawPhone: string
+): Promise<boolean> {
   const phone = normalizePhone(rawPhone);
   const all = getAllTravelers();
-  const existing = all[phone];
-  if (!existing) return false;
-
-  const docs = existing.documents || [];
-  const familyMembers = existing.familyMembers || [];
-  const issuedDocs = existing.issuedDocuments || [];
-  const avatarPath = existing.avatarStoragePath;
-  delete all[phone];
-  saveAllTravelersLocalOnly(all);
-  if (getActivePhone() === phone) {
-    setActiveTravelerPhone(null);
+  const existing = all[phone] || all[rawPhone];
+  if (!existing && !/^[0-9]{8,20}$/.test(phone)) {
+    return false;
   }
 
-  // Cleanup Storage assets + Firestore document
+  const docs = existing?.documents || [];
+  const familyMembers = existing?.familyMembers || [];
+  const issuedDocs = existing?.issuedDocuments || [];
+  const avatarPath = existing?.avatarStoragePath;
+
+  delete all[phone];
+  if (rawPhone && all[rawPhone]) {
+    delete all[rawPhone];
+  }
+  saveAllTravelersLocalOnly(all);
+
+  if (getActivePhone() === phone) {
+    logoutTravelerSession('manual');
+  }
+  if (getSavedClientPhone() === phone) {
+    clearSavedClientPhone();
+  }
+  if (getPendingVerificationPhone() === phone) {
+    setPendingVerificationPhone(null);
+  }
+
+  // Cleanup Storage assets
   if (avatarPath) {
     void deleteTravelerDocumentFromStorage(avatarPath);
   }
@@ -6607,17 +6689,20 @@ export function deleteTravelerProfile(rawPhone: string): boolean {
   });
 
   if (/^[0-9]{8,20}$/.test(phone)) {
-    const path = `clients/${phone}`;
-    void deleteDoc(doc(db, 'clients', phone)).catch((error) => {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (msg.toLowerCase().includes('permission')) {
-        handleFirestoreError(error, OperationType.DELETE, path);
-      }
-      console.warn('Cloud delete client deferred:', msg);
-    });
-    void deleteDoc(doc(db, 'order_status', phone)).catch(() => {});
+    await wipeClientCloudRecords(phone, rawPhone);
   }
 
+  emitUpdateEvent();
+  return true;
+}
+
+export function deleteTravelerProfile(rawPhone: string): boolean {
+  const phone = normalizePhone(rawPhone);
+  const all = getAllTravelers();
+  const existing = all[phone] || all[rawPhone];
+  if (!existing && !/^[0-9]{8,20}$/.test(phone)) return false;
+
+  void deleteTravelerProfilePermanentlyCloud(rawPhone);
   return true;
 }
 

@@ -4,6 +4,8 @@ import {
   DEFAULT_FEATURE_VISIBILITY,
   DEFAULT_PERSONAL_MANAGER_EMAIL,
   DEFAULT_PROMO_OFFERS,
+  SUPER_ADMIN_DISPLAY_NAME,
+  SUPER_ADMIN_PRIMARY_PHONE,
   formatPhoneToDialHref,
   formatPhoneToWhatsAppDigits,
   mergeFeatureVisibility,
@@ -12,7 +14,9 @@ import {
   sanitizeRetentionDays,
 } from './siteConfigHelpers';
 
-test('DEFAULT_PERSONAL_MANAGER_EMAIL matches angel.science0@gmail.com', () => {
+test('Super Admin profile constants match bound credentials', () => {
+  assert.equal(SUPER_ADMIN_DISPLAY_NAME, 'المدير العام محمد يوسف');
+  assert.equal(SUPER_ADMIN_PRIMARY_PHONE, '01125002428');
   assert.equal(DEFAULT_PERSONAL_MANAGER_EMAIL, 'angel.science0@gmail.com');
 });
 

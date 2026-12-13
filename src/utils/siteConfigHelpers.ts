@@ -9,6 +9,8 @@ export type AnnouncementStyle = 'gold' | 'red' | 'green';
 export type RetentionDaysOption = 30 | 60 | 90;
 
 export const DEFAULT_PERSONAL_MANAGER_EMAIL = 'angel.science0@gmail.com';
+export const SUPER_ADMIN_DISPLAY_NAME = 'المدير العام محمد يوسف';
+export const SUPER_ADMIN_PRIMARY_PHONE = '01125002428';
 
 export const DEFAULT_FEATURE_VISIBILITY: FeatureVisibilitySettings = {
   showAnnouncementsBanner: true,

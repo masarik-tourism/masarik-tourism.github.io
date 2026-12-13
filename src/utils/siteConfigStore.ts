@@ -17,6 +17,8 @@ import {
   DEFAULT_PERSONAL_MANAGER_EMAIL,
   DEFAULT_PROMO_OFFERS,
   RetentionDaysOption,
+  SUPER_ADMIN_DISPLAY_NAME,
+  SUPER_ADMIN_PRIMARY_PHONE,
   formatPhoneToDialHref,
   formatPhoneToWhatsAppDigits,
   mergeFeatureVisibility,
@@ -29,6 +31,8 @@ export {
   DEFAULT_FEATURE_VISIBILITY,
   DEFAULT_PERSONAL_MANAGER_EMAIL,
   DEFAULT_PROMO_OFFERS,
+  SUPER_ADMIN_DISPLAY_NAME,
+  SUPER_ADMIN_PRIMARY_PHONE,
   formatPhoneToDialHref,
   formatPhoneToWhatsAppDigits,
   mergeFeatureVisibility,
@@ -64,6 +68,7 @@ export interface SiteConfig {
   homeServicesOverrides: Record<string, HomeServiceOverride>;
   personalManagerEmail: string;
   personalManagerName: string;
+  personalManagerPhone: string;
   personalBackdropTheme: PersonalBackdropTheme;
   brandPrimaryColor: string;
   brandAccentColor: string;
@@ -96,7 +101,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   featureVisibility: { ...DEFAULT_FEATURE_VISIBILITY },
   homeServicesOverrides: {},
   personalManagerEmail: DEFAULT_PERSONAL_MANAGER_EMAIL,
-  personalManagerName: 'الحساب الشخصي للمدير العام',
+  personalManagerName: SUPER_ADMIN_DISPLAY_NAME,
+  personalManagerPhone: SUPER_ADMIN_PRIMARY_PHONE,
   personalBackdropTheme: 'royal_navy',
   brandPrimaryColor: '#0F2438',
   brandAccentColor: '#C6A052',
@@ -209,8 +215,13 @@ function sanitizeSiteConfigPayload(cfg: SiteConfig) {
       String(cfg.personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL).trim().slice(0, 160) ||
       DEFAULT_PERSONAL_MANAGER_EMAIL,
     personalManagerName: String(
-      cfg.personalManagerName || DEFAULT_SITE_CONFIG.personalManagerName
+      cfg.personalManagerName && cfg.personalManagerName.trim() && cfg.personalManagerName !== 'الحساب الشخصي للمدير العام'
+        ? cfg.personalManagerName
+        : SUPER_ADMIN_DISPLAY_NAME
     ).slice(0, 120),
+    personalManagerPhone:
+      String(cfg.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE).trim().slice(0, 40) ||
+      SUPER_ADMIN_PRIMARY_PHONE,
     personalBackdropTheme: sanitizeBackdropTheme(cfg.personalBackdropTheme),
     brandPrimaryColor: sanitizeHexColor(cfg.brandPrimaryColor, DEFAULT_SITE_CONFIG.brandPrimaryColor),
     brandAccentColor: sanitizeHexColor(cfg.brandAccentColor, DEFAULT_SITE_CONFIG.brandAccentColor),
@@ -281,9 +292,15 @@ function mergeCloudDataIntoConfig(
         ? String(data.personalManagerEmail).trim().slice(0, 160)
         : baseline.personalManagerEmail,
     personalManagerName:
-      data.personalManagerName !== undefined
+      data.personalManagerName &&
+      String(data.personalManagerName).trim() &&
+      String(data.personalManagerName).trim() !== 'الحساب الشخصي للمدير العام'
         ? String(data.personalManagerName).slice(0, 120)
-        : baseline.personalManagerName,
+        : SUPER_ADMIN_DISPLAY_NAME,
+    personalManagerPhone:
+      data.personalManagerPhone && String(data.personalManagerPhone).trim()
+        ? String(data.personalManagerPhone).trim().slice(0, 40)
+        : baseline.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE,
     personalBackdropTheme:
       data.personalBackdropTheme !== undefined
         ? sanitizeBackdropTheme(data.personalBackdropTheme)

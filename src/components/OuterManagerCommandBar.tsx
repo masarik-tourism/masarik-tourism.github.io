@@ -19,7 +19,13 @@ import {
 } from 'lucide-react';
 import { useAdmin } from '../contexts/AdminContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { DEFAULT_PERSONAL_MANAGER_EMAIL, useSiteConfig } from '../utils/siteConfigStore';
+import {
+  DEFAULT_PERSONAL_MANAGER_EMAIL,
+  SUPER_ADMIN_DISPLAY_NAME,
+  SUPER_ADMIN_PRIMARY_PHONE,
+  useSiteConfig,
+} from '../utils/siteConfigStore';
+import { Phone, Shield } from 'lucide-react';
 import { ChatThreadSummary, PersonalBackdropTheme, TravelerProfile } from '../types/travel';
 import {
   formatPhoneForDisplay,
@@ -89,7 +95,12 @@ export const OuterManagerCommandBar: React.FC<OuterManagerCommandBarProps> = ({
   const [opsExpanded, setOpsExpanded] = useState(true);
 
   const personalEmail = siteConfig.personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
-  const personalName = siteConfig.personalManagerName || t('الحساب الشخصي للمدير العام', 'Personal Manager Account');
+  const personalPhone = siteConfig.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE;
+  const personalName =
+    siteConfig.personalManagerName &&
+    siteConfig.personalManagerName !== 'الحساب الشخصي للمدير العام'
+      ? siteConfig.personalManagerName
+      : SUPER_ADMIN_DISPLAY_NAME;
   const backdropCls = getBackdropGradient(siteConfig.personalBackdropTheme);
 
   const summary = useMemo(() => {
@@ -152,28 +163,32 @@ export const OuterManagerCommandBar: React.FC<OuterManagerCommandBarProps> = ({
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs sm:text-sm font-black text-white truncate">
-                  {isPersonalMode
-                    ? personalName
-                    : isSuperAdmin
-                    ? t('الواجهة اليومية للمدير العام', 'General Manager Daily Operations')
+                <span className="text-xs sm:text-sm font-black text-white break-words">
+                  {isSuperAdmin
+                    ? `${personalName} - ${personalPhone}`
                     : `${t('مشرف مسارك', 'Masarik Sub-Admin')}: ${session?.name || ''}`}
                 </span>
                 {isSuperAdmin && (
-                  <span
-                    dir="ltr"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 border border-white/20 text-[#E5C887] text-[10.5px] font-mono font-bold"
-                  >
-                    <Mail className="w-3 h-3 shrink-0" />
-                    <span>{personalEmail}</span>
-                  </span>
+                  <>
+                    <span
+                      dir="ltr"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 border border-white/20 text-[#E5C887] text-[10.5px] font-mono font-bold"
+                    >
+                      <Mail className="w-3 h-3 shrink-0" />
+                      <span>{personalEmail}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10.5px] font-black">
+                      <Shield className="w-3 h-3 shrink-0" />
+                      <span>{t('صلاحيات المدير العام الكاملة', 'Full Super Admin')}</span>
+                    </span>
+                  </>
                 )}
               </div>
-              <p className="text-[11px] text-slate-300 truncate mt-0.5">
+              <p className="text-[11px] text-slate-300 break-words mt-0.5">
                 {isPersonalMode
                   ? t(
-                      'وضع الحساب الشخصي نشط — يمكنك التبديل الفوري لوضع المدير العام دون تسجيل خروج',
-                      'Personal account view active — switch back to General Manager anytime without logging out'
+                      `الحساب الشخصي المرتبط نشط — كافة رسائل العملاء والطلبات والتنبيهات موجهة لحظياً لملف ${personalName} (${personalPhone})`,
+                      `Linked personal workspace active — client messages, orders & alerts route in real time to ${personalName} (${personalPhone})`
                     )
                   : t(
                       'متابعة فورية لرسائل العملاء، الطلبات الجارية، حالات العملاء، وتأشيرات B2C',
@@ -278,30 +293,57 @@ export const OuterManagerCommandBar: React.FC<OuterManagerCommandBarProps> = ({
           </div>
         </div>
 
-        {/* Personal Account Mode Card vs Daily Operations View */}
-        {isPersonalMode ? (
-          <div className="bg-white/10 backdrop-blur-sm border border-[#C6A052]/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-full bg-[#C6A052] text-[#0A1926] font-black flex items-center justify-center shrink-0">
-                <Mail className="w-5 h-5" />
+        {/* Personal Account Profile Card (shown in Personal Mode alongside live routed alerts) */}
+        {isPersonalMode && (
+          <div
+            data-testid="super-admin-personal-profile-card"
+            className="bg-white/10 backdrop-blur-sm border border-[#C6A052]/60 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+          >
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-[#C6A052] text-[#0A1926] font-black flex items-center justify-center shrink-0">
+                <Crown className="w-5 h-5" />
               </div>
-              <div className="min-w-0">
-                <h3 className="text-sm font-black text-white truncate">
-                  {t('أهلاً بك في حسابك الشخصي المرتبط', 'Welcome to Your Linked Personal View')}
-                </h3>
-                <p className="text-xs text-[#E5C887] font-mono truncate" dir="ltr">
-                  {personalEmail}
-                </p>
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-black text-white break-words">
+                    {`${personalName} - ${personalPhone}`}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-black">
+                    {t('صلاحيات المدير العام الكاملة', 'Full Super Admin Privileges')}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-[#E5C887] font-mono" dir="ltr">
+                  <span className="inline-flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                    <span>{personalPhone}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Mail className="w-3.5 h-3.5 shrink-0" />
+                    <span>{personalEmail}</span>
+                  </span>
+                </div>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/15 text-[11px] font-black">
+                <span>{t('رسائل واردة:', 'Unread Chats:')}</span>
+                <span className={`px-1.5 py-0.2 rounded tabular-nums ${summary.unreadChatCount > 0 ? 'bg-red-600 text-white' : 'bg-white/15 text-[#E5C887]'}`}>
+                  {summary.unreadChatCount}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/15 text-[11px] font-black">
+                <span>{t('طلبات نشطة:', 'Active Orders:')}</span>
+                <span className="px-1.5 py-0.2 rounded bg-sky-500/30 text-sky-100 tabular-nums">
+                  {summary.activeOrdersTotal}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => openWhatsApp()}
                 className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#25D366] hover:bg-[#128C7E] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
               >
                 <WhatsAppIcon className="w-4 h-4" variant="white" />
-                <span>{t('اختبار واتساب الشركة', 'Company WhatsApp')}</span>
+                <span>{t('واتساب الشركة', 'Company WhatsApp')}</span>
               </button>
               <button
                 type="button"
@@ -309,12 +351,14 @@ export const OuterManagerCommandBar: React.FC<OuterManagerCommandBarProps> = ({
                 className="min-h-[38px] px-3.5 py-2 rounded-xl bg-white text-[#0F2438] hover:bg-slate-100 text-xs font-black flex items-center gap-1.5 cursor-pointer"
               >
                 <Crown className="w-4 h-4 text-[#C6A052]" />
-                <span>{t('العودة للوحة الإدارة دون تسجيل خروج', 'Return to Admin Without Logout')}</span>
+                <span>{t('العودة للوحة الإدارة', 'Admin Dashboard')}</span>
               </button>
             </div>
           </div>
-        ) : (
-          opsExpanded &&
+        )}
+
+        {/* Real-time Routed Operations Stream (active in BOTH Personal Mode and Daily Operations Mode) */}
+        {(isPersonalMode || opsExpanded) &&
           hasPermission('manage_clients') && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
               {/* Widget 1: Incoming Client Messages */}
@@ -553,8 +597,7 @@ export const OuterManagerCommandBar: React.FC<OuterManagerCommandBarProps> = ({
                 </button>
               </div>
             </div>
-          )
-        )}
+          )}
       </div>
     </section>
   );

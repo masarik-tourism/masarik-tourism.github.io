@@ -1156,6 +1156,13 @@ export const App: React.FC = () => {
             onNavigateToAiScanner={handleNavigateToAiScanner}
             onNavigateToServices={() => handleSelectTab(1)}
             onGoHome={() => handleSelectTab(0)}
+            adminTravelers={adminTravelers}
+            adminChatThreads={adminChatThreads}
+            onOpenAdminDashboardTab={(tab) => {
+              setAdminMode('dashboard');
+              setAdminRequestedTab({ tab, nonce: Date.now() });
+            }}
+            onOpenAdminChat={handleOpenAdminChatFromFloating}
           />
         </main>
       ) : (

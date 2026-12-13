@@ -55,7 +55,12 @@ import { ChatThreadSummary, TravelerProfile } from '../types/travel';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAdmin } from '../contexts/AdminContext';
 import { AnnouncementBanner } from './AnnouncementBanner';
-import { useSiteConfig } from '../utils/siteConfigStore';
+import {
+  DEFAULT_PERSONAL_MANAGER_EMAIL,
+  SUPER_ADMIN_DISPLAY_NAME,
+  SUPER_ADMIN_PRIMARY_PHONE,
+  useSiteConfig,
+} from '../utils/siteConfigStore';
 import type { TravelerSubTab } from './TravelerWorkspaceScreen';
 
 interface NavbarProps {
@@ -526,19 +531,30 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={() => setAdminMode(isDashboardMode ? 'live_editor' : 'dashboard')}
-                className="bg-gradient-to-r from-[#0F2438] to-[#163B65] hover:brightness-110 text-[#E5C887] font-black text-[clamp(0.68rem,2.6vw,0.85rem)] px-2 sm:px-3.5 h-8 sm:h-9 rounded-full flex items-center gap-1 sm:gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 border-2 border-[#C6A052] shadow-sm leading-none"
+                data-testid="navbar-super-admin-profile-btn"
+                className="bg-gradient-to-r from-[#0F2438] to-[#163B65] hover:brightness-110 text-[#E5C887] font-black text-[clamp(0.66rem,2.4vw,0.82rem)] px-2.5 sm:px-3.5 h-8 sm:h-9 rounded-full flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 border-2 border-[#C6A052] shadow-sm leading-none"
                 title={
                   isSuperAdmin
-                    ? t('المدير العام — اضغط للتبديل', 'General Manager — Click to switch mode')
-                    : t('مدير مساعد — اضغط للتبديل', 'Sub-Admin — Click to switch mode')
+                    ? `${SUPER_ADMIN_DISPLAY_NAME} - ${siteConfig.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE}`
+                    : `${session?.name || t('مدير مساعد', 'Sub-Admin')}`
                 }
               >
                 <Crown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#E5C887] shrink-0" />
-                <span>
+                <span className="max-w-[115px] sm:max-w-[190px] truncate">
                   {isSuperAdmin
-                    ? t('المدير العام', 'General Manager')
-                    : t('مدير مساعد', 'Sub-Admin')}
+                    ? SUPER_ADMIN_DISPLAY_NAME
+                    : session?.name || t('مدير مساعد', 'Sub-Admin')}
                 </span>
+                {isSuperAdmin && (
+                  <span className="hidden xl:inline text-[10px] font-mono text-amber-200/90" dir="ltr">
+                    {siteConfig.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE}
+                  </span>
+                )}
+                {(totalAdminUnreadCount > 0 || pendingOtpCount > 0) && (
+                  <span className="min-w-[17px] h-[17px] px-1 rounded-full bg-red-600 text-white text-[9.5px] font-black flex items-center justify-center tabular-nums">
+                    {totalAdminUnreadCount + pendingOtpCount}
+                  </span>
+                )}
               </button>
             </div>
           ) : (
@@ -1118,48 +1134,107 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="lg:hidden bg-white border-t border-slate-200 px-4 py-3 space-y-2 animate-in slide-in-from-top duration-150 shadow-md">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              if (activeTraveler) {
-                handleTravelerTabClick('account');
-              } else {
-                onOpenTravelerProfile();
-              }
-            }}
-            className="w-full text-start px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black text-[#0F2438] bg-[#C6A052]/20 hover:bg-[#C6A052]/30 transition flex items-center justify-between border border-[#C6A052]/60"
-          >
-            <span className="flex items-center gap-2">
-              {activeTraveler?.avatarUrl ? (
-                <img
-                  src={getDisplayableDriveImageUrl(activeTraveler.avatarUrl)}
-                  alt={travelerShortFullName}
-                  loading="lazy"
-                  decoding="async"
-                  className="w-6 h-6 rounded-full object-cover border border-[#C6A052] shrink-0"
-                />
-              ) : (
-                <UserCheck className="w-4 h-4 text-[#9E7B33]" />
-              )}
-              <span>
-                {activeTraveler
-                  ? t(`ملف المسافر: ${travelerShortFullName}`, `Traveler Profile: ${travelerShortFullName}`)
-                  : t('حسابي / ملف المسافر', 'My Account / Traveler Profile')}
-              </span>
-            </span>
-            <span
-              className={`text-[11px] font-bold ${
-                isClientAccountVerified(activeTraveler) ? 'text-emerald-800' : 'text-orange-700'
-              }`}
+          {isAdminActive ? (
+            <div
+              data-testid="mobile-super-admin-profile-card"
+              className="w-full rounded-2xl bg-gradient-to-l from-[#0A1926] via-[#0F2438] to-[#163B65] text-white p-3.5 border-2 border-[#C6A052] space-y-2.5 shadow-sm"
             >
-              {activeTraveler
-                ? isClientAccountVerified(activeTraveler)
-                  ? t('✅ موثق', '✅ Verified')
-                  : t('⚠️ غير موثق', '⚠️ Unverified')
-                : t('دخول', 'Sign In')}
-            </span>
-          </button>
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#C6A052]/20 border border-[#C6A052] text-[#E5C887] flex items-center justify-center shrink-0">
+                    <Crown className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-white break-words">
+                      {isSuperAdmin
+                        ? `${SUPER_ADMIN_DISPLAY_NAME} - ${
+                            siteConfig.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE
+                          }`
+                        : session?.name || t('مدير مساعد', 'Sub-Admin')}
+                    </p>
+                    {isSuperAdmin && (
+                      <p className="text-[10.5px] font-mono text-[#E5C887] truncate" dir="ltr">
+                        {siteConfig.personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {(totalAdminUnreadCount > 0 || pendingOtpCount > 0) && (
+                  <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black tabular-nums shrink-0">
+                    {totalAdminUnreadCount + pendingOtpCount} {t('تنبيه', 'alerts')}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setAdminMode('dashboard');
+                  }}
+                  className="flex-1 min-h-[34px] px-3 py-1.5 rounded-xl bg-[#C6A052] text-[#0A1926] text-[11px] font-black cursor-pointer text-center"
+                >
+                  {t('لوحة الإدارة الكاملة', 'Full Admin Dashboard')}
+                </button>
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      openControlCenter();
+                    }}
+                    className="min-h-[34px] px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    {t('مركز التحكم', 'Control Center')}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                if (activeTraveler) {
+                  handleTravelerTabClick('account');
+                } else {
+                  onOpenTravelerProfile();
+                }
+              }}
+              className="w-full text-start px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black text-[#0F2438] bg-[#C6A052]/20 hover:bg-[#C6A052]/30 transition flex items-center justify-between border border-[#C6A052]/60"
+            >
+              <span className="flex items-center gap-2">
+                {activeTraveler?.avatarUrl ? (
+                  <img
+                    src={getDisplayableDriveImageUrl(activeTraveler.avatarUrl)}
+                    alt={travelerShortFullName}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-6 h-6 rounded-full object-cover border border-[#C6A052] shrink-0"
+                  />
+                ) : (
+                  <UserCheck className="w-4 h-4 text-[#9E7B33]" />
+                )}
+                <span>
+                  {activeTraveler
+                    ? t(`ملف المسافر: ${travelerShortFullName}`, `Traveler Profile: ${travelerShortFullName}`)
+                    : t('حسابي / ملف المسافر', 'My Account / Traveler Profile')}
+                </span>
+              </span>
+              <span
+                className={`text-[11px] font-bold ${
+                  isClientAccountVerified(activeTraveler) ? 'text-emerald-800' : 'text-orange-700'
+                }`}
+              >
+                {activeTraveler
+                  ? isClientAccountVerified(activeTraveler)
+                    ? t('✅ موثق', '✅ Verified')
+                    : t('⚠️ غير موثق', '⚠️ Unverified')
+                  : t('دخول', 'Sign In')}
+              </span>
+            </button>
+          )}
 
           {tabs.map((tab) => {
             const isTabSelected = !travelerSection && currentTab === tab.index;

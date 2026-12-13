@@ -507,6 +507,7 @@ export interface AdminSession {
   role: 'super_admin' | 'sub_admin';
   adminId: string;
   name: string;
+  phone?: string;
   email?: string;
   permissions: AdminPermission[];
   loggedInAt: string;

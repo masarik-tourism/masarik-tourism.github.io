@@ -40,11 +40,21 @@ import {
   Volume2,
   AlertTriangle,
   Copy,
+  Crown,
+  Mail,
+  MessageCircle,
+  Inbox,
+  LayoutDashboard,
+  Settings,
+  Shield,
+  Phone,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { AppointmentQrPassModal } from './AppointmentQrPassModal';
 import { DirectChatPanel } from './DirectChatPanel';
 import {
   AccountType,
+  ChatThreadSummary,
   DocumentReviewStatus,
   FamilyMember,
   FamilyRelationship,
@@ -91,7 +101,11 @@ import {
   verifyClientOptionalCodeCloud,
   verifyLoginOtpCloud,
 } from '../utils/travelerStore';
-import { hasClientActiveOrder, isClientAccountVerified } from '../utils/whatsappHelpers';
+import {
+  hasClientActiveOrder,
+  isClientAccountVerified,
+  isClientOrderCompleted,
+} from '../utils/whatsappHelpers';
 import {
   clearSavedClientPhone,
   getSavedClientPhone,
@@ -105,7 +119,13 @@ import {
   showBrowserPushNotification,
 } from '../utils/fcmPushService';
 import { playChatNotificationChime } from '../utils/chatStore';
-import { useSiteConfig } from '../utils/siteConfigStore';
+import {
+  DEFAULT_PERSONAL_MANAGER_EMAIL,
+  SUPER_ADMIN_DISPLAY_NAME,
+  SUPER_ADMIN_PRIMARY_PHONE,
+  useSiteConfig,
+} from '../utils/siteConfigStore';
+import { useAdmin } from '../contexts/AdminContext';
 import { isRunningInApp } from '../utils/appEnvironment';
 import {
   buildDescriptiveFilename,
@@ -162,6 +182,12 @@ interface TravelerWorkspaceScreenProps {
   onNavigateToAiScanner?: () => void;
   onNavigateToServices?: () => void;
   onGoHome?: () => void;
+  adminTravelers?: TravelerProfile[];
+  adminChatThreads?: Record<string, ChatThreadSummary>;
+  onOpenAdminDashboardTab?: (
+    tab: 'individuals' | 'b2c_visas' | 'live_chat' | 'messages_otp'
+  ) => void;
+  onOpenAdminChat?: (phone?: string) => void;
 }
 
 export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = ({
@@ -183,9 +209,20 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
   onNavigateToAiScanner,
   onNavigateToServices,
   onGoHome,
+  adminTravelers = [],
+  adminChatThreads = {},
+  onOpenAdminDashboardTab,
+  onOpenAdminChat,
 }) => {
   const { lang, isAr, dir, t } = useLanguage();
   const siteConfig = useSiteConfig();
+  const {
+    isSuperAdmin,
+    isPersonalMode,
+    setAdminMode,
+    togglePersonalAccountMode,
+    openControlCenter,
+  } = useAdmin();
   const BackArrow = isAr ? ArrowRight : ArrowLeft;
   const initialSavedPhone = !activeTraveler && !pendingOtpPhone && !pendingPostAuthFlow ? getSavedClientPhone() : '';
   const passportExpiryInputRef = useRef<HTMLInputElement>(null);
@@ -2170,6 +2207,224 @@ Please advise on the next steps for my application.`
 
   // ==================== LOGGED-OUT FULL-PAGE AUTHENTICATION FLOW ====================
   if (!activeTraveler) {
+    if (isSuperAdmin) {
+      const gmName =
+        siteConfig.personalManagerName &&
+        siteConfig.personalManagerName !== 'الحساب الشخصي للمدير العام'
+          ? siteConfig.personalManagerName
+          : SUPER_ADMIN_DISPLAY_NAME;
+      const gmPhone = siteConfig.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE;
+      const gmEmail = siteConfig.personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
+      const sortedAdminThreads = Object.values(adminChatThreads || {}).sort((a, b) => {
+        const ua = a.unreadAdminCount || 0;
+        const ub = b.unreadAdminCount || 0;
+        if (ua !== ub) return ub - ua;
+        return (b.lastMessageAt || '').localeCompare(a.lastMessageAt || '');
+      });
+      const totalUnreadMessages = sortedAdminThreads.reduce(
+        (sum, th) => sum + (th.unreadAdminCount || 0),
+        0
+      );
+      const activeOrdersList = adminTravelers.filter(
+        (tr) => hasClientActiveOrder(tr) && !isClientOrderCompleted(tr)
+      );
+      const pendingOtpCount = adminTravelers.filter((tr) => !isClientAccountVerified(tr)).length;
+
+      return (
+        <div className="min-h-[75vh] bg-[#FAF9F6] pb-24 md:pb-16 pt-6 px-3 sm:px-4" dir={dir}>
+          <div className="max-w-3xl mx-auto space-y-4">
+            <div
+              data-testid="traveler-tab-super-admin-card"
+              className="bg-white rounded-3xl border-2 border-[#C6A052] shadow-md overflow-hidden"
+            >
+              <div className="bg-gradient-to-l from-[#0A1926] via-[#0F2438] to-[#163B65] text-white p-5 sm:p-6 border-b-2 border-[#C6A052]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-12 h-12 rounded-2xl bg-[#C6A052] text-[#0A1926] flex items-center justify-center shrink-0">
+                      <Crown className="w-6 h-6" />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h1 className="text-base sm:text-lg font-black text-white break-words">
+                          {`${gmName} - ${gmPhone}`}
+                        </h1>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10.5px] font-black">
+                          <Shield className="w-3 h-3 shrink-0" />
+                          <span>{t('صلاحيات الإدارة الكاملة', 'Full Administrative Privileges')}</span>
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-[#E5C887] font-mono" dir="ltr">
+                        <span className="inline-flex items-center gap-1">
+                          <Phone className="w-3.5 h-3.5 shrink-0" />
+                          <span>{gmPhone}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Mail className="w-3.5 h-3.5 shrink-0" />
+                          <span>{gmEmail}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  {onGoHome && (
+                    <button
+                      type="button"
+                      onClick={onGoHome}
+                      className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white flex items-center gap-1 cursor-pointer shrink-0 self-start sm:self-center"
+                    >
+                      <BackArrow className="w-3.5 h-3.5" />
+                      <span>{t('الرئيسية', 'Home')}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-6 space-y-4">
+                {/* Real-time Routed Metrics Strip */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onOpenAdminDashboardTab?.('live_chat')}
+                    className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 hover:border-[#C6A052] text-start transition cursor-pointer flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="text-[11px] font-bold text-slate-500 block">
+                        {t('رسائل العملاء الواردة', 'Incoming Client Messages')}
+                      </span>
+                      <strong className="text-lg font-black text-[#0F2438] tabular-nums">
+                        {totalUnreadMessages}
+                      </strong>
+                    </div>
+                    <MessageCircle
+                      className={`w-5 h-5 shrink-0 ${
+                        totalUnreadMessages > 0 ? 'text-red-600' : 'text-[#0284C7]'
+                      }`}
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenAdminDashboardTab?.('individuals')}
+                    className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 hover:border-[#C6A052] text-start transition cursor-pointer flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="text-[11px] font-bold text-slate-500 block">
+                        {t('تنبيهات الطلبات الجديدة والجارية', 'New & Active Orders')}
+                      </span>
+                      <strong className="text-lg font-black text-[#0F2438] tabular-nums">
+                        {activeOrdersList.length}
+                      </strong>
+                    </div>
+                    <Inbox className="w-5 h-5 text-[#C6A052] shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenAdminDashboardTab?.('messages_otp')}
+                    className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 hover:border-[#C6A052] text-start transition cursor-pointer flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="text-[11px] font-bold text-slate-500 block">
+                        {t('إشعارات وتفعيلات OTP', 'OTP & Pending Alerts')}
+                      </span>
+                      <strong className="text-lg font-black text-[#0F2438] tabular-nums">
+                        {pendingOtpCount}
+                      </strong>
+                    </div>
+                    <Bell className="w-5 h-5 text-amber-600 shrink-0" />
+                  </button>
+                </div>
+
+                {/* Live Incoming Messages Feed */}
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-[#0F2438] flex items-center gap-1.5">
+                      <MessageCircle className="w-4 h-4 text-[#0284C7]" />
+                      <span>
+                        {t(
+                          'أحدث الرسائل الموجهة مباشرة لحساب المدير العام',
+                          'Latest Messages Routed to Super Admin Profile'
+                        )}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenAdminChat?.()}
+                      className="text-[11px] font-black text-[#0284C7] hover:underline cursor-pointer"
+                    >
+                      {t('فتح صندوق المحادثات', 'Open Inbox')}
+                    </button>
+                  </div>
+
+                  {sortedAdminThreads.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      {t('لا توجد رسائل واردة حالياً.', 'No incoming messages right now.')}
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {sortedAdminThreads.slice(0, 4).map((th) => (
+                        <button
+                          key={th.phoneId}
+                          type="button"
+                          onClick={() => onOpenAdminChat?.(th.phoneId)}
+                          className="w-full text-start px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#C6A052] flex items-center justify-between gap-2 transition cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-xs font-black text-[#0F2438] block truncate">
+                              {th.clientName || formatPhoneForDisplay(th.phoneId)}
+                            </span>
+                            <span className="text-[11px] text-slate-500 block truncate">
+                              {th.lastMessageText}
+                            </span>
+                          </div>
+                          {(th.unreadAdminCount || 0) > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black tabular-nums shrink-0">
+                              {th.unreadAdminCount}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Quick Executive Actions */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setAdminMode('dashboard')}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <LayoutDashboard className="w-4 h-4 shrink-0" />
+                    <span>{t('فتح لوحة الإدارة الكاملة', 'Open Full Admin Dashboard')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openControlCenter}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-[#C6A052] text-[#0F2438] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Settings className="w-4 h-4 text-[#C6A052] shrink-0" />
+                    <span>{t('⚙️ مركز التحكم الشامل', '⚙️ Control Center')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={togglePersonalAccountMode}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-[#0F2438] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ArrowLeftRight className="w-4 h-4 text-[#0284C7] shrink-0" />
+                    <span>
+                      {isPersonalMode
+                        ? t('العودة لوضع المدير العام', 'Switch to General Manager')
+                        : t('تفعيل شريط الحساب الشخصي', 'Activate Personal Mode Bar')}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     const activeAuthPhone = pendingPostAuthFlow?.phone || pendingOtpPhone || trustedPhone || '';
     const isPinResetFlow = Boolean(pendingPostAuthFlow?.isPinReset || otpPurpose === 'forgot_pin');
 
