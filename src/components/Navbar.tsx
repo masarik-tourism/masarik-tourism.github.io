@@ -22,6 +22,7 @@ import {
   Building2,
   KeyRound,
   RefreshCw,
+  Settings,
 } from 'lucide-react';
 import { TravelRepository, getLocalizedTravelContent } from '../data/travelData';
 import {
@@ -97,11 +98,15 @@ export const Navbar: React.FC<NavbarProps> = ({
     isSuperAdmin,
     isDashboardMode,
     setAdminMode,
+    openControlCenter,
     hasPermission,
   } = useAdmin();
   const siteConfig = useSiteConfig();
   const localized = getLocalizedTravelContent(lang);
   const [logoError, setLogoError] = useState(false);
+  useEffect(() => {
+    setLogoError(false);
+  }, [siteConfig.brandLogoUrl]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [servicesDropdownOpen, setServicesDropdownOpen] = useState(false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
@@ -364,7 +369,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="relative shrink-0">
             {!logoError ? (
               <img
-                src={masarikLogoImg}
+                src={siteConfig.brandLogoUrl || masarikLogoImg}
                 onError={() => setLogoError(true)}
                 alt={t('شعار مسارك للإنجاز السياحي', 'Masarik Tourism Logo')}
                 className="w-8 h-8 sm:w-11 sm:h-11 rounded-full border-2 border-[#C6A052] object-cover shadow-xs group-hover:scale-105 transition-transform bg-white"
@@ -505,23 +510,37 @@ export const Navbar: React.FC<NavbarProps> = ({
           <PWAInstallButton variant="desktop_navbar" />
 
           {isAdminActive ? (
-            <button
-              type="button"
-              onClick={() => setAdminMode(isDashboardMode ? 'live_editor' : 'dashboard')}
-              className="bg-gradient-to-r from-[#0F2438] to-[#163B65] hover:brightness-110 text-[#E5C887] font-black text-[clamp(0.68rem,2.6vw,0.85rem)] px-2 sm:px-3.5 h-8 sm:h-9 rounded-full flex items-center gap-1 sm:gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 border-2 border-[#C6A052] shadow-sm leading-none"
-              title={
-                isSuperAdmin
-                  ? t('المدير العام — اضغط للتبديل', 'General Manager — Click to switch mode')
-                  : t('مدير مساعد — اضغط للتبديل', 'Sub-Admin — Click to switch mode')
-              }
-            >
-              <Crown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#E5C887] shrink-0" />
-              <span>
-                {isSuperAdmin
-                  ? t('المدير العام', 'General Manager')
-                  : t('مدير مساعد', 'Sub-Admin')}
-              </span>
-            </button>
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={openControlCenter}
+                  data-testid="navbar-super-admin-settings-btn"
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] border-2 border-[#C6A052]/80 shadow-xs flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer"
+                  title={t('⚙️ مركز التحكم والإعدادات الشاملة', '⚙️ Super Admin Control Center')}
+                  aria-label={t('إعدادات المدير العام', 'Super Admin Settings')}
+                >
+                  <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setAdminMode(isDashboardMode ? 'live_editor' : 'dashboard')}
+                className="bg-gradient-to-r from-[#0F2438] to-[#163B65] hover:brightness-110 text-[#E5C887] font-black text-[clamp(0.68rem,2.6vw,0.85rem)] px-2 sm:px-3.5 h-8 sm:h-9 rounded-full flex items-center gap-1 sm:gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 border-2 border-[#C6A052] shadow-sm leading-none"
+                title={
+                  isSuperAdmin
+                    ? t('المدير العام — اضغط للتبديل', 'General Manager — Click to switch mode')
+                    : t('مدير مساعد — اضغط للتبديل', 'Sub-Admin — Click to switch mode')
+                }
+              >
+                <Crown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#E5C887] shrink-0" />
+                <span>
+                  {isSuperAdmin
+                    ? t('المدير العام', 'General Manager')
+                    : t('مدير مساعد', 'Sub-Admin')}
+                </span>
+              </button>
+            </div>
           ) : (
             <button
               type="button"
@@ -884,7 +903,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           {/* Floating Quick Chat Widget — strictly visible ONLY to signed-in Clients, B2B Partners & Admin */}
-          {(canAdminQuickChat || activeTraveler) && (() => {
+          {(canAdminQuickChat || activeTraveler) && siteConfig.featureVisibility.showLiveChatWidget !== false && (() => {
             const floatingBadgeCount = canAdminQuickChat
               ? totalAdminUnreadCount
               : chatUnreadCount;

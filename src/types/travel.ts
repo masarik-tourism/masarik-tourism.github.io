@@ -507,10 +507,62 @@ export interface AdminSession {
   role: 'super_admin' | 'sub_admin';
   adminId: string;
   name: string;
+  email?: string;
   permissions: AdminPermission[];
   loggedInAt: string;
-  mode: 'dashboard' | 'live_editor';
+  mode: 'dashboard' | 'live_editor' | 'personal';
 }
+
+export type PromoOfferTheme = 'gold' | 'navy' | 'emerald' | 'sky';
+
+export interface PromoOfferItem {
+  id: string;
+  titleAr: string;
+  titleEn: string;
+  subtitleAr: string;
+  subtitleEn: string;
+  badgeAr?: string;
+  badgeEn?: string;
+  priceTextAr?: string;
+  priceTextEn?: string;
+  accentTheme: PromoOfferTheme;
+  active: boolean;
+  sortOrder: number;
+  ctaServiceTitleAr?: string;
+  ctaServiceTitleEn?: string;
+  updatedAt?: string;
+}
+
+export interface FeatureVisibilitySettings {
+  showAnnouncementsBanner: boolean;
+  showOffersSection: boolean;
+  showStepsSection: boolean;
+  showQuickLookup: boolean;
+  showServicesSection: boolean;
+  showInteractiveGuide: boolean;
+  showTravelerTools: boolean;
+  showWhyChooseUs: boolean;
+  showFaqSection: boolean;
+  showReviewsSection: boolean;
+  showB2cFeatures: boolean;
+  showLiveChatWidget: boolean;
+}
+
+export interface HomeServiceOverride {
+  titleAr?: string;
+  titleEn?: string;
+  badgeAr?: string;
+  badgeEn?: string;
+  priceAr?: string;
+  priceEn?: string;
+  hidden?: boolean;
+}
+
+export type PersonalBackdropTheme =
+  | 'royal_navy'
+  | 'emerald_oasis'
+  | 'sunset_gold'
+  | 'slate_minimal';
 
 export interface CmsCustomItem {
   id: string;

@@ -7,8 +7,8 @@ import { PaymentScreen } from './screens/PaymentScreen';
 import { ContactScreen } from './screens/ContactScreen';
 import { TravelRepository, getLocalizedTravelContent } from './data/travelData';
 import {
-  CUSTOMER_SERVICE_WHATSAPP_NUMBER,
   dialPhoneNumber,
+  getActiveCompanyWhatsAppNumber,
   openCustomerServiceWhatsApp,
 } from './utils/communication';
 import { Phone, Mail, MapPin, Clock, ShieldCheck, ArrowUpRight, ShieldAlert, X, Smartphone, RefreshCw } from 'lucide-react';
@@ -25,6 +25,9 @@ import {
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { AdminDashboardWorkspace } from './components/AdminDashboardWorkspace';
 import { LiveInlineEditorEngine } from './components/LiveInlineEditorEngine';
+import { OuterManagerCommandBar } from './components/OuterManagerCommandBar';
+import { OuterAdsOffersModal } from './components/OuterAdsOffersModal';
+import { SuperAdminControlCenterModal } from './components/SuperAdminControlCenterModal';
 import {
   TRAVELERS_UPDATED_EVENT,
   TravelerProfileDraft,
@@ -154,8 +157,19 @@ function buildDraftFromTraveler(
 export const App: React.FC = () => {
   const { lang, dir, t } = useLanguage();
   const siteConfig = useSiteConfig();
-  const { session: adminSession, isDashboardMode, openAdminLoginModal, isAdminActive, setAdminMode } =
-    useAdmin();
+  const {
+    session: adminSession,
+    isDashboardMode,
+    openAdminLoginModal,
+    isAdminActive,
+    setAdminMode,
+    controlCenterOpen,
+    closeControlCenter,
+    outerAdsModalOpen,
+    closeOuterAdsModal,
+  } = useAdmin();
+  const activeWhatsAppDisplay = getActiveCompanyWhatsAppNumber();
+  const activeOfficialEmail = siteConfig.officialEmail || TravelRepository.OFFICIAL_EMAIL;
   const localized = getLocalizedTravelContent(lang);
 
   const [currentTab, setCurrentTab] = useState<number>(0);
@@ -207,7 +221,7 @@ export const App: React.FC = () => {
   } | null>(null);
   const [travelerPassportFocusNonce, setTravelerPassportFocusNonce] = useState<number>(0);
   const [adminRequestedTab, setAdminRequestedTab] = useState<{
-    tab: 'messages_otp';
+    tab: 'individuals' | 'b2c_visas' | 'live_chat' | 'messages_otp';
     nonce: number;
   } | null>(null);
   const [adminTravelers, setAdminTravelers] = useState<TravelerProfile[]>([]);
@@ -1093,6 +1107,23 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {/* Daily Operations Bar & Personal Email Switcher for Active Admin outside Dashboard */}
+      {isAdminActive && !isDashboardMode && (
+        <OuterManagerCommandBar
+          travelers={adminTravelers}
+          chatThreads={adminChatThreads}
+          onOpenAdminChat={handleOpenAdminChatFromFloating}
+          onOpenClientFolder={(phone) => {
+            setAdminMode('dashboard');
+            setAdminRequestedFolder({ phone, nonce: Date.now() });
+          }}
+          onOpenDashboardTab={(tab) => {
+            setAdminMode('dashboard');
+            setAdminRequestedTab({ tab, nonce: Date.now() });
+          }}
+        />
+      )}
+
       {/* Full-Page Admin Workspace OR Full-Page Traveler Workspace OR Live Site Viewport */}
       {isDashboardMode ? (
         <main className="flex-1" data-no-admin-edit="true">
@@ -1255,18 +1286,18 @@ export const App: React.FC = () => {
                 <WhatsAppIcon className="w-4 h-4 shrink-0" variant="colored" />
                 <span>
                   {t('خدمة العملاء واتساب:', 'Support WhatsApp:')}{' '}
-                  <span dir="ltr">{CUSTOMER_SERVICE_WHATSAPP_NUMBER}</span>
+                  <span dir="ltr">{activeWhatsAppDisplay}</span>
                 </span>
               </button>
 
               <div className="flex items-center gap-2 text-slate-300 min-w-0">
                 <Mail className="w-4 h-4 text-[#C6A052] shrink-0" />
                 <a
-                  href={`mailto:${TravelRepository.OFFICIAL_EMAIL}`}
+                  href={`mailto:${activeOfficialEmail}`}
                   dir="ltr"
                   className="text-[11.5px] sm:text-xs md:text-[11px] lg:text-[12.5px] font-medium hover:text-[#E5C887] transition break-all"
                 >
-                  {TravelRepository.OFFICIAL_EMAIL}
+                  {activeOfficialEmail}
                 </a>
               </div>
 
@@ -1393,22 +1424,34 @@ export const App: React.FC = () => {
         isTravelerOpen={Boolean(travelerSection)}
       />
 
-      {/* Floating Customer Service WhatsApp Action Button (201128440008 ONLY) */}
-      {!isDashboardMode && (
+      {/* Floating Customer Service WhatsApp Action Button */}
+      {!isDashboardMode && siteConfig.featureVisibility.showLiveChatWidget !== false && (
         <button
           type="button"
           data-no-admin-edit="true"
           onClick={() => openCustomerServiceWhatsApp()}
           className="fixed bottom-20 md:bottom-6 end-3 sm:end-5 z-30 w-12 h-12 rounded-full bg-[#25D366] hover:bg-[#128C7E] text-white border-2 border-white shadow-xl flex items-center justify-center transition-transform active:scale-95 cursor-pointer animate-pulse-float-a"
           title={t(
-            `خدمة العملاء واتساب (${CUSTOMER_SERVICE_WHATSAPP_NUMBER})`,
-            `Customer Support WhatsApp (${CUSTOMER_SERVICE_WHATSAPP_NUMBER})`
+            `خدمة العملاء واتساب (${activeWhatsAppDisplay})`,
+            `Customer Support WhatsApp (${activeWhatsAppDisplay})`
           )}
           aria-label={t('واتساب خدمة العملاء', 'Customer Support WhatsApp')}
         >
           <WhatsAppIcon className="w-6 h-6" variant="white" />
         </button>
       )}
+
+      {/* Standalone Outer Ads & Offers Modal */}
+      <OuterAdsOffersModal
+        isOpen={outerAdsModalOpen && isAdminActive}
+        onClose={closeOuterAdsModal}
+      />
+
+      {/* Super Admin Control Center Modal */}
+      <SuperAdminControlCenterModal
+        isOpen={controlCenterOpen && isAdminActive}
+        onClose={closeControlCenter}
+      />
     </div>
   );
 };

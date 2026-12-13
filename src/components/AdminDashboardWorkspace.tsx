@@ -59,6 +59,7 @@ import {
   FileCheck2,
   Award,
   FlaskConical,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { testConnection } from '../firebase';
 import { subscribePlatformAnalytics, AnalyticsDashboardState } from '../utils/analyticsStore';
@@ -304,6 +305,9 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
     unlockEditMode,
     hasPermission,
     setAdminMode,
+    togglePersonalAccountMode,
+    openControlCenter,
+    openOuterAdsModal,
     logoutAdmin,
   } = useAdmin();
   const cmsState = useCmsState();
@@ -3184,11 +3188,40 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
               </div>
             )}
 
+            {/* Standalone Super Admin Control Center Button */}
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={openControlCenter}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[#E5C887] border border-[#C6A052]/60 text-xs font-black flex items-center gap-1.5 transition cursor-pointer active:scale-95 whitespace-nowrap"
+                title={t('مركز التحكم والإعدادات الشاملة للمدير العام', 'Super Admin Control Center')}
+              >
+                <Settings className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('⚙️ مركز التحكم الشامل', '⚙️ Control Center')}</span>
+              </button>
+            )}
+
+            {/* 1-Click Toggle to Linked Personal Account without Logout */}
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={togglePersonalAccountMode}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/25 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer active:scale-95 whitespace-nowrap"
+                title={t(
+                  `التبديل للحساب الشخصي (${liveSiteConfig.personalManagerEmail}) دون تسجيل خروج`,
+                  `Switch to Personal View (${liveSiteConfig.personalManagerEmail}) without logout`
+                )}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5 text-[#E5C887] shrink-0" />
+                <span>{t('الحساب الشخصي', 'Personal Mode')}</span>
+              </button>
+            )}
+
             {/* Button 1: Full Admin Dashboard (Primary Gold Highlight) */}
             <button
               type="button"
               onClick={() => setAdminMode('dashboard')}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#C6A052] hover:bg-[#d4b063] text-[#0A1926] text-xs font-black flex items-center gap-1.5 shadow-xs transition cursor-pointer active:scale-95"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#C6A052] hover:bg-[#d4b063] text-[#0A1926] text-xs font-black flex items-center gap-1.5 shadow-xs transition cursor-pointer active:scale-95 whitespace-nowrap"
             >
               <LayoutDashboard className="w-3.5 h-3.5" />
               <span>{t('لوحة الإدارة الشاملة', 'Full Admin Dashboard')}</span>
@@ -3203,7 +3236,7 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
                 }
                 setAdminMode('live_editor');
               }}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer active:scale-95"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer active:scale-95 whitespace-nowrap"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#E5C887]" />
               <span>{t('وضع تعديل الموقع', 'Live Site Editor')}</span>
@@ -9314,6 +9347,28 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
             />
 
             <fieldset disabled={!isEditUnlocked} className="space-y-5 disabled:opacity-65">
+              <div className="bg-gradient-to-l from-[#0F2438] to-[#163B65] text-white rounded-2xl p-4 sm:p-5 border border-[#C6A052]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-black text-white">
+                    {t('📢 بطاقات العروض والباقات السياحية بالصفحة الرئيسية', '📢 Homepage Promotional Offers & Packages')}
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    {t(
+                      `عدد العروض المسجلة حالياً: ${liveSiteConfig.promoOffers?.length || 0} — أضف أو عدّل أو أوقف أي عرض لحظياً`,
+                      `Currently configured offers: ${liveSiteConfig.promoOffers?.length || 0} — add, edit, or pause live offers anytime`
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openOuterAdsModal}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#C6A052] hover:bg-[#d4b063] text-[#0A1926] text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <Megaphone className="w-4 h-4 shrink-0" />
+                  <span>{t('فتح مدير العروض والبانرات', 'Open Offers & Banners Manager')}</span>
+                </button>
+              </div>
+
               <form onSubmit={handleSaveAdsAndOffers} className="space-y-5">
                 {/* Promotional Announcement Banner Manager */}
                 <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">

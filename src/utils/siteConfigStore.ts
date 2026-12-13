@@ -2,10 +2,41 @@ import { useEffect, useState } from 'react';
 import { doc, getDoc, getDocFromServer, onSnapshot, setDoc } from 'firebase/firestore';
 import { TravelRepository } from '../data/travelData';
 import { OperationType, db, handleFirestoreError } from '../firebase';
-import { DriveEndpointScope, DriveStorageEndpoint } from '../types/travel';
+import {
+  DriveEndpointScope,
+  DriveStorageEndpoint,
+  FeatureVisibilitySettings,
+  HomeServiceOverride,
+  PersonalBackdropTheme,
+  PromoOfferItem,
+} from '../types/travel';
 
-export type AnnouncementStyle = 'gold' | 'red' | 'green';
-export type RetentionDaysOption = 30 | 60 | 90;
+import {
+  AnnouncementStyle,
+  DEFAULT_FEATURE_VISIBILITY,
+  DEFAULT_PERSONAL_MANAGER_EMAIL,
+  DEFAULT_PROMO_OFFERS,
+  RetentionDaysOption,
+  formatPhoneToDialHref,
+  formatPhoneToWhatsAppDigits,
+  mergeFeatureVisibility,
+  sanitizeHexColor,
+  sanitizePromoOffers,
+  sanitizeRetentionDays,
+} from './siteConfigHelpers';
+
+export {
+  DEFAULT_FEATURE_VISIBILITY,
+  DEFAULT_PERSONAL_MANAGER_EMAIL,
+  DEFAULT_PROMO_OFFERS,
+  formatPhoneToDialHref,
+  formatPhoneToWhatsAppDigits,
+  mergeFeatureVisibility,
+  sanitizeHexColor,
+  sanitizePromoOffers,
+  sanitizeRetentionDays,
+};
+export type { AnnouncementStyle, RetentionDaysOption };
 
 export const DEFAULT_PRIMARY_DRIVE_WEBAPP_URL =
   'https://script.google.com/macros/s/AKfycbxk3bwCMH7e6NzZKKZhbMCLBbVZT8BKrR_y5IoE_LyTqL0Gqw4-kc80mzH0J_EbqnSENw/exec';
@@ -16,6 +47,9 @@ export interface SiteConfig {
   announcementTextEn: string;
   announcementStyle: AnnouncementStyle;
   phoneNumber: string;
+  whatsappNumber: string;
+  secondaryWhatsappNumber?: string;
+  officialEmail: string;
   workingHoursAr: string;
   workingHoursEn: string;
   heroHighlightAr: string;
@@ -25,6 +59,15 @@ export interface SiteConfig {
   fcmVapidKey?: string;
   retentionDays: RetentionDaysOption;
   geminiApiKey?: string;
+  promoOffers: PromoOfferItem[];
+  featureVisibility: FeatureVisibilitySettings;
+  homeServicesOverrides: Record<string, HomeServiceOverride>;
+  personalManagerEmail: string;
+  personalManagerName: string;
+  personalBackdropTheme: PersonalBackdropTheme;
+  brandPrimaryColor: string;
+  brandAccentColor: string;
+  brandLogoUrl?: string;
 }
 
 const SITE_CONFIG_STORAGE_KEY = 'masarik_site_config_v1';
@@ -37,6 +80,9 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   announcementTextEn: 'VFS Tasheer Standard & VIP Appointments Available Now',
   announcementStyle: 'gold',
   phoneNumber: TravelRepository.PHONE_NUMBER,
+  whatsappNumber: '201128440008',
+  secondaryWhatsappNumber: '',
+  officialEmail: TravelRepository.OFFICIAL_EMAIL,
   workingHoursAr: TravelRepository.WORKING_HOURS,
   workingHoursEn: '24/7 Customer Support All Week Long',
   heroHighlightAr: 'منصتك لجميع إجراءات التأشيرات والسفر للسعودية',
@@ -46,20 +92,57 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   fcmVapidKey: '',
   retentionDays: 60,
   geminiApiKey: '',
+  promoOffers: DEFAULT_PROMO_OFFERS,
+  featureVisibility: { ...DEFAULT_FEATURE_VISIBILITY },
+  homeServicesOverrides: {},
+  personalManagerEmail: DEFAULT_PERSONAL_MANAGER_EMAIL,
+  personalManagerName: 'الحساب الشخصي للمدير العام',
+  personalBackdropTheme: 'royal_navy',
+  brandPrimaryColor: '#0F2438',
+  brandAccentColor: '#C6A052',
+  brandLogoUrl: '',
 };
-
-export function sanitizeRetentionDays(rawVal: unknown): RetentionDaysOption {
-  const num = Number(rawVal);
-  if (num === 30) return 30;
-  if (num === 90) return 90;
-  return 60;
-}
 
 function sanitizeHttpsUrl(rawUrl: unknown, fallback = ''): string {
   const trimmed = String(rawUrl || '').trim();
   if (!trimmed) return fallback;
   if (!trimmed.startsWith('https://')) return fallback;
   return trimmed.slice(0, 500);
+}
+
+function sanitizeBackdropTheme(raw: unknown): PersonalBackdropTheme {
+  if (
+    raw === 'royal_navy' ||
+    raw === 'emerald_oasis' ||
+    raw === 'sunset_gold' ||
+    raw === 'slate_minimal'
+  ) {
+    return raw;
+  }
+  return 'royal_navy';
+}
+
+function sanitizeHomeServicesOverrides(
+  raw: unknown
+): Record<string, HomeServiceOverride> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, HomeServiceOverride> = {};
+  Object.entries(raw as Record<string, unknown>)
+    .slice(0, 40)
+    .forEach(([key, val]) => {
+      if (!val || typeof val !== 'object') return;
+      const obj = val as Partial<HomeServiceOverride>;
+      result[String(key).slice(0, 80)] = {
+        ...(obj.titleAr ? { titleAr: String(obj.titleAr).slice(0, 200) } : {}),
+        ...(obj.titleEn ? { titleEn: String(obj.titleEn).slice(0, 200) } : {}),
+        ...(obj.badgeAr ? { badgeAr: String(obj.badgeAr).slice(0, 100) } : {}),
+        ...(obj.badgeEn ? { badgeEn: String(obj.badgeEn).slice(0, 100) } : {}),
+        ...(obj.priceAr ? { priceAr: String(obj.priceAr).slice(0, 100) } : {}),
+        ...(obj.priceEn ? { priceEn: String(obj.priceEn).slice(0, 100) } : {}),
+        ...(typeof obj.hidden === 'boolean' ? { hidden: obj.hidden } : {}),
+      };
+    });
+  return result;
 }
 
 function sanitizeAdditionalDriveEndpoints(rawList: unknown): DriveStorageEndpoint[] {
@@ -104,6 +187,9 @@ function sanitizeSiteConfigPayload(cfg: SiteConfig) {
     announcementTextEn: String(cfg.announcementTextEn || '').slice(0, 500),
     announcementStyle: style,
     phoneNumber: String(cfg.phoneNumber || TravelRepository.PHONE_NUMBER).slice(0, 40),
+    whatsappNumber: String(cfg.whatsappNumber || '201128440008').slice(0, 40),
+    secondaryWhatsappNumber: String(cfg.secondaryWhatsappNumber || '').slice(0, 40),
+    officialEmail: String(cfg.officialEmail || TravelRepository.OFFICIAL_EMAIL).slice(0, 160),
     workingHoursAr: String(cfg.workingHoursAr || TravelRepository.WORKING_HOURS).slice(0, 200),
     workingHoursEn: String(cfg.workingHoursEn || '').slice(0, 200),
     heroHighlightAr: String(cfg.heroHighlightAr || '').slice(0, 500),
@@ -116,7 +202,104 @@ function sanitizeSiteConfigPayload(cfg: SiteConfig) {
     ...(cfg.fcmVapidKey ? { fcmVapidKey: String(cfg.fcmVapidKey).trim().slice(0, 256) } : {}),
     retentionDays: sanitizeRetentionDays(cfg.retentionDays),
     geminiApiKey: String(cfg.geminiApiKey || '').trim().slice(0, 256),
+    promoOffers: sanitizePromoOffers(cfg.promoOffers, []),
+    featureVisibility: mergeFeatureVisibility(cfg.featureVisibility),
+    homeServicesOverrides: sanitizeHomeServicesOverrides(cfg.homeServicesOverrides),
+    personalManagerEmail:
+      String(cfg.personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL).trim().slice(0, 160) ||
+      DEFAULT_PERSONAL_MANAGER_EMAIL,
+    personalManagerName: String(
+      cfg.personalManagerName || DEFAULT_SITE_CONFIG.personalManagerName
+    ).slice(0, 120),
+    personalBackdropTheme: sanitizeBackdropTheme(cfg.personalBackdropTheme),
+    brandPrimaryColor: sanitizeHexColor(cfg.brandPrimaryColor, DEFAULT_SITE_CONFIG.brandPrimaryColor),
+    brandAccentColor: sanitizeHexColor(cfg.brandAccentColor, DEFAULT_SITE_CONFIG.brandAccentColor),
+    brandLogoUrl: sanitizeHttpsUrl(cfg.brandLogoUrl, ''),
     updatedAt: new Date().toISOString(),
+  };
+}
+
+function mergeCloudDataIntoConfig(
+  data: Partial<SiteConfig>,
+  baseline: SiteConfig
+): SiteConfig {
+  return {
+    ...baseline,
+    announcementEnabled:
+      typeof data.announcementEnabled === 'boolean'
+        ? data.announcementEnabled
+        : baseline.announcementEnabled,
+    announcementTextAr: data.announcementTextAr ?? baseline.announcementTextAr,
+    announcementTextEn: data.announcementTextEn ?? baseline.announcementTextEn,
+    announcementStyle:
+      data.announcementStyle === 'red' || data.announcementStyle === 'green'
+        ? data.announcementStyle
+        : data.announcementStyle === 'gold'
+        ? 'gold'
+        : baseline.announcementStyle,
+    phoneNumber: data.phoneNumber ?? baseline.phoneNumber,
+    whatsappNumber: data.whatsappNumber ?? baseline.whatsappNumber,
+    secondaryWhatsappNumber: data.secondaryWhatsappNumber ?? baseline.secondaryWhatsappNumber,
+    officialEmail: data.officialEmail ?? baseline.officialEmail,
+    workingHoursAr: data.workingHoursAr ?? baseline.workingHoursAr,
+    workingHoursEn: data.workingHoursEn ?? baseline.workingHoursEn,
+    heroHighlightAr: data.heroHighlightAr ?? baseline.heroHighlightAr,
+    heroHighlightEn: data.heroHighlightEn ?? baseline.heroHighlightEn,
+    primaryDriveWebAppUrl: sanitizeHttpsUrl(
+      data.primaryDriveWebAppUrl,
+      baseline.primaryDriveWebAppUrl || DEFAULT_PRIMARY_DRIVE_WEBAPP_URL
+    ),
+    additionalDriveWebApps:
+      data.additionalDriveWebApps !== undefined
+        ? sanitizeAdditionalDriveEndpoints(data.additionalDriveWebApps)
+        : baseline.additionalDriveWebApps,
+    fcmVapidKey: data.fcmVapidKey
+      ? String(data.fcmVapidKey).trim().slice(0, 256)
+      : baseline.fcmVapidKey || '',
+    retentionDays:
+      data.retentionDays !== undefined
+        ? sanitizeRetentionDays(data.retentionDays)
+        : baseline.retentionDays,
+    geminiApiKey:
+      data.geminiApiKey !== undefined
+        ? String(data.geminiApiKey || '').trim().slice(0, 256)
+        : baseline.geminiApiKey || '',
+    promoOffers:
+      data.promoOffers !== undefined
+        ? sanitizePromoOffers(data.promoOffers, [])
+        : baseline.promoOffers,
+    featureVisibility:
+      data.featureVisibility !== undefined
+        ? mergeFeatureVisibility(data.featureVisibility)
+        : baseline.featureVisibility,
+    homeServicesOverrides:
+      data.homeServicesOverrides !== undefined
+        ? sanitizeHomeServicesOverrides(data.homeServicesOverrides)
+        : baseline.homeServicesOverrides,
+    personalManagerEmail:
+      data.personalManagerEmail && String(data.personalManagerEmail).trim()
+        ? String(data.personalManagerEmail).trim().slice(0, 160)
+        : baseline.personalManagerEmail,
+    personalManagerName:
+      data.personalManagerName !== undefined
+        ? String(data.personalManagerName).slice(0, 120)
+        : baseline.personalManagerName,
+    personalBackdropTheme:
+      data.personalBackdropTheme !== undefined
+        ? sanitizeBackdropTheme(data.personalBackdropTheme)
+        : baseline.personalBackdropTheme,
+    brandPrimaryColor:
+      data.brandPrimaryColor !== undefined
+        ? sanitizeHexColor(data.brandPrimaryColor, DEFAULT_SITE_CONFIG.brandPrimaryColor)
+        : baseline.brandPrimaryColor,
+    brandAccentColor:
+      data.brandAccentColor !== undefined
+        ? sanitizeHexColor(data.brandAccentColor, DEFAULT_SITE_CONFIG.brandAccentColor)
+        : baseline.brandAccentColor,
+    brandLogoUrl:
+      data.brandLogoUrl !== undefined
+        ? sanitizeHttpsUrl(data.brandLogoUrl, '')
+        : baseline.brandLogoUrl || '',
   };
 }
 
@@ -133,7 +316,7 @@ function writeSiteConfigLocalOnly(next: SiteConfig): void {
 async function syncSiteConfigToCloud(cfg: SiteConfig): Promise<void> {
   const payload = sanitizeSiteConfigPayload(cfg);
   try {
-    await setDoc(doc(db, 'site_config', 'general'), payload);
+    await setDoc(doc(db, 'site_config', 'general'), payload, { merge: true });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     if (msg.toLowerCase().includes('permission')) {
@@ -150,31 +333,7 @@ export function subscribeSiteConfigCloud(): () => void {
     (snap) => {
       if (!snap.exists()) return;
       const data = snap.data() as Partial<SiteConfig>;
-      const merged: SiteConfig = {
-        announcementEnabled:
-          typeof data.announcementEnabled === 'boolean'
-            ? data.announcementEnabled
-            : DEFAULT_SITE_CONFIG.announcementEnabled,
-        announcementTextAr: data.announcementTextAr ?? DEFAULT_SITE_CONFIG.announcementTextAr,
-        announcementTextEn: data.announcementTextEn ?? DEFAULT_SITE_CONFIG.announcementTextEn,
-        announcementStyle:
-          data.announcementStyle === 'red' || data.announcementStyle === 'green'
-            ? data.announcementStyle
-            : 'gold',
-        phoneNumber: data.phoneNumber ?? DEFAULT_SITE_CONFIG.phoneNumber,
-        workingHoursAr: data.workingHoursAr ?? DEFAULT_SITE_CONFIG.workingHoursAr,
-        workingHoursEn: data.workingHoursEn ?? DEFAULT_SITE_CONFIG.workingHoursEn,
-        heroHighlightAr: data.heroHighlightAr ?? DEFAULT_SITE_CONFIG.heroHighlightAr,
-        heroHighlightEn: data.heroHighlightEn ?? DEFAULT_SITE_CONFIG.heroHighlightEn,
-        primaryDriveWebAppUrl: sanitizeHttpsUrl(
-          data.primaryDriveWebAppUrl,
-          DEFAULT_PRIMARY_DRIVE_WEBAPP_URL
-        ),
-        additionalDriveWebApps: sanitizeAdditionalDriveEndpoints(data.additionalDriveWebApps),
-        fcmVapidKey: data.fcmVapidKey ? String(data.fcmVapidKey).trim().slice(0, 256) : '',
-        retentionDays: sanitizeRetentionDays(data.retentionDays),
-        geminiApiKey: data.geminiApiKey ? String(data.geminiApiKey).trim().slice(0, 256) : '',
-      };
+      const merged = mergeCloudDataIntoConfig(data, DEFAULT_SITE_CONFIG);
       writeSiteConfigLocalOnly(merged);
     },
     (error) => {
@@ -199,43 +358,7 @@ export async function fetchSiteConfigFromCloud(): Promise<SiteConfig> {
     if (!snap.exists()) return getSiteConfig();
     const data = snap.data() as Partial<SiteConfig>;
     const current = getSiteConfig();
-    const merged: SiteConfig = {
-      ...current,
-      announcementEnabled:
-        typeof data.announcementEnabled === 'boolean'
-          ? data.announcementEnabled
-          : current.announcementEnabled,
-      announcementTextAr: data.announcementTextAr ?? current.announcementTextAr,
-      announcementTextEn: data.announcementTextEn ?? current.announcementTextEn,
-      announcementStyle:
-        data.announcementStyle === 'red' || data.announcementStyle === 'green'
-          ? data.announcementStyle
-          : data.announcementStyle === 'gold'
-          ? 'gold'
-          : current.announcementStyle,
-      phoneNumber: data.phoneNumber ?? current.phoneNumber,
-      workingHoursAr: data.workingHoursAr ?? current.workingHoursAr,
-      workingHoursEn: data.workingHoursEn ?? current.workingHoursEn,
-      heroHighlightAr: data.heroHighlightAr ?? current.heroHighlightAr,
-      heroHighlightEn: data.heroHighlightEn ?? current.heroHighlightEn,
-      primaryDriveWebAppUrl: sanitizeHttpsUrl(
-        data.primaryDriveWebAppUrl,
-        current.primaryDriveWebAppUrl || DEFAULT_PRIMARY_DRIVE_WEBAPP_URL
-      ),
-      additionalDriveWebApps:
-        data.additionalDriveWebApps !== undefined
-          ? sanitizeAdditionalDriveEndpoints(data.additionalDriveWebApps)
-          : current.additionalDriveWebApps,
-      fcmVapidKey: data.fcmVapidKey ? String(data.fcmVapidKey).trim().slice(0, 256) : current.fcmVapidKey,
-      retentionDays:
-        data.retentionDays !== undefined
-          ? sanitizeRetentionDays(data.retentionDays)
-          : current.retentionDays,
-      geminiApiKey:
-        data.geminiApiKey !== undefined
-          ? String(data.geminiApiKey || '').trim().slice(0, 256)
-          : current.geminiApiKey || '',
-    };
+    const merged = mergeCloudDataIntoConfig(data, current);
     writeSiteConfigLocalOnly(merged);
     return merged;
   } catch (error) {
@@ -253,16 +376,7 @@ export function getSiteConfig(): SiteConfig {
     const raw = window.localStorage.getItem(SITE_CONFIG_STORAGE_KEY);
     if (!raw) return DEFAULT_SITE_CONFIG;
     const parsed = JSON.parse(raw) as Partial<SiteConfig>;
-    return {
-      ...DEFAULT_SITE_CONFIG,
-      ...parsed,
-      primaryDriveWebAppUrl: sanitizeHttpsUrl(
-        parsed.primaryDriveWebAppUrl,
-        DEFAULT_PRIMARY_DRIVE_WEBAPP_URL
-      ),
-      additionalDriveWebApps: sanitizeAdditionalDriveEndpoints(parsed.additionalDriveWebApps),
-      retentionDays: sanitizeRetentionDays(parsed.retentionDays),
-    };
+    return mergeCloudDataIntoConfig(parsed, DEFAULT_SITE_CONFIG);
   } catch {
     return DEFAULT_SITE_CONFIG;
   }
@@ -274,6 +388,12 @@ export function saveSiteConfig(partial: Partial<SiteConfig>): SiteConfig {
     ...partial,
     ...(partial.retentionDays !== undefined
       ? { retentionDays: sanitizeRetentionDays(partial.retentionDays) }
+      : {}),
+    ...(partial.featureVisibility !== undefined
+      ? { featureVisibility: mergeFeatureVisibility(partial.featureVisibility) }
+      : {}),
+    ...(partial.promoOffers !== undefined
+      ? { promoOffers: sanitizePromoOffers(partial.promoOffers, []) }
       : {}),
   };
   writeSiteConfigLocalOnly(next);
@@ -290,11 +410,17 @@ export async function saveSiteConfigToCloudStrict(
     ...(partial.retentionDays !== undefined
       ? { retentionDays: sanitizeRetentionDays(partial.retentionDays) }
       : {}),
+    ...(partial.featureVisibility !== undefined
+      ? { featureVisibility: mergeFeatureVisibility(partial.featureVisibility) }
+      : {}),
+    ...(partial.promoOffers !== undefined
+      ? { promoOffers: sanitizePromoOffers(partial.promoOffers, []) }
+      : {}),
   };
   writeSiteConfigLocalOnly(next);
   const payload = sanitizeSiteConfigPayload(next);
   try {
-    await setDoc(doc(db, 'site_config', 'general'), payload);
+    await setDoc(doc(db, 'site_config', 'general'), payload, { merge: true });
     return { ok: true, config: next };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -306,34 +432,17 @@ export async function saveSiteConfigToCloudStrict(
 }
 
 export function resetSiteConfig(): SiteConfig {
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.removeItem(SITE_CONFIG_STORAGE_KEY);
-      emitSiteConfigUpdate();
-    } catch {
-      // Ignore errors
-    }
-  }
-  void syncSiteConfigToCloud(DEFAULT_SITE_CONFIG);
-  return DEFAULT_SITE_CONFIG;
-}
-
-export function formatPhoneToWhatsAppDigits(rawPhone: string): string {
-  const digits = rawPhone.replace(/\D/g, '');
-  if (!digits) return '201128440008';
-  if (digits.startsWith('00')) return digits.slice(2);
-  if (digits.startsWith('01') && digits.length === 11) return `2${digits}`;
-  return digits;
-}
-
-export function formatPhoneToDialHref(rawPhone: string): string {
-  const trimmed = rawPhone.trim();
-  if (!trimmed) return TravelRepository.PHONE_DIAL;
-  if (trimmed.startsWith('+')) return trimmed;
-  const digits = trimmed.replace(/\D/g, '');
-  if (digits.startsWith('01') && digits.length === 11) return `+2${digits}`;
-  if (digits.startsWith('20') && digits.length === 12) return `+${digits}`;
-  return trimmed;
+  const current = getSiteConfig();
+  const preservedPermissions = current.featureVisibility;
+  const resetCfg: SiteConfig = {
+    ...DEFAULT_SITE_CONFIG,
+    // Keep saved feature permissions & personal email intact so factory reset never wipes GM controls unintentionally
+    featureVisibility: preservedPermissions,
+    personalManagerEmail: current.personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL,
+  };
+  writeSiteConfigLocalOnly(resetCfg);
+  void syncSiteConfigToCloud(resetCfg);
+  return resetCfg;
 }
 
 export function useSiteConfig(): SiteConfig {

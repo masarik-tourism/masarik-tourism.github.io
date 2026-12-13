@@ -19,6 +19,7 @@ import {
   setSyncedMasterPinHash,
   verifyAdminPin,
 } from './travelerStore';
+import { DEFAULT_PERSONAL_MANAGER_EMAIL, getSiteConfig } from './siteConfigStore';
 
 const SUB_ADMINS_STORAGE_KEY = 'masarik_sub_admins_v1';
 const ADMIN_SESSION_STORAGE_KEY = 'masarik_admin_session_v1';
@@ -244,10 +245,12 @@ export async function saveAdminFcmTokenCloud(
       savedAdminDoc = true;
     } else if (docId === 'master') {
       const defaultPin = getAdminPin();
+      const linkedEmail = getSiteConfig().personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
       await setDoc(ref, {
         id: 'master',
         role: 'super_admin',
         name: 'المدير العام',
+        email: linkedEmail,
         pinHash: sha256Hex(defaultPin),
         permissions: [...ALL_ADMIN_PERMISSIONS],
         ...(cleanToken ? { fcmToken: cleanToken, fcmTokens: [cleanToken] } : { fcmTokens: [] }),
@@ -382,10 +385,12 @@ export function subscribeAdminsCloud(): () => void {
       if (!hasMaster && !masterSeedAttempted) {
         masterSeedAttempted = true;
         const defaultPin = getAdminPin();
+        const linkedEmail = getSiteConfig().personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
         void setDoc(doc(db, 'admins', 'master'), {
           id: 'master',
           role: 'super_admin',
           name: 'المدير العام',
+          email: linkedEmail,
           pinHash: sha256Hex(defaultPin),
           permissions: [...ALL_ADMIN_PERMISSIONS],
           createdAt: new Date().toISOString(),
@@ -566,10 +571,12 @@ export function authenticateAdminPin(
 
   // 1. Check General Manager PIN (against cloud-synced hash)
   if (verifyAdminPin(cleanPin)) {
+    const linkedEmail = getSiteConfig().personalManagerEmail || DEFAULT_PERSONAL_MANAGER_EMAIL;
     const session: AdminSession = {
       role: 'super_admin',
       adminId: 'super_admin',
       name: lang === 'en' ? 'General Manager' : 'المدير العام',
+      email: linkedEmail,
       permissions: [...ALL_ADMIN_PERMISSIONS],
       loggedInAt: new Date().toISOString(),
       mode: 'dashboard',
@@ -605,6 +612,68 @@ export function authenticateAdminPin(
     ok: false,
     error: lang === 'en' ? 'Incorrect Admin PIN.' : 'الرمز السري غير صحيح.',
   };
+}
+
+export async function syncSuperAdminEmailCloud(email: string): Promise<void> {
+  const cleanEmail = String(email || DEFAULT_PERSONAL_MANAGER_EMAIL).trim().slice(0, 160);
+  try {
+    await setDoc(
+      doc(db, 'admins', 'master'),
+      {
+        id: 'master',
+        role: 'super_admin',
+        email: cleanEmail,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    const active = getActiveAdminSession();
+    if (active && active.role === 'super_admin') {
+      saveActiveAdminSession({ ...active, email: cleanEmail });
+    }
+  } catch (error) {
+    console.warn('Could not sync master admin personal email:', error);
+  }
+}
+
+export function updateSubAdminAccountDetails(
+  id: string,
+  updates: { name?: string; pin?: string; permissions?: AdminPermission[] }
+): { ok: boolean; list: SubAdminAccount[]; error?: string } {
+  const existing = getSubAdmins();
+  const target = existing.find((sa) => sa.id === id);
+  if (!target) {
+    return { ok: false, list: existing, error: 'Sub-admin not found.' };
+  }
+
+  const nextName = updates.name !== undefined ? updates.name.trim() : target.name;
+  const nextPin =
+    updates.pin !== undefined ? normalizeArabicDigits(updates.pin).trim() : target.pin;
+  const nextPerms =
+    updates.permissions !== undefined ? Array.from(new Set(updates.permissions)) : target.permissions;
+
+  if (!nextName) {
+    return { ok: false, list: existing, error: 'يرجى إدخال الاسم.' };
+  }
+  if (nextPin.length < 4) {
+    return { ok: false, list: existing, error: 'الرمز السري يجب أن يكون 4 أرقام على الأقل.' };
+  }
+  if (sha256Hex(nextPin) === getMasterAdminPinHash()) {
+    return { ok: false, list: existing, error: 'الرمز السري مطابق للمدير العام.' };
+  }
+  if (existing.some((sa) => sa.id !== id && normalizeArabicDigits(sa.pin).trim() === nextPin)) {
+    return { ok: false, list: existing, error: 'يوجد مشرف آخر بنفس الرمز السري.' };
+  }
+
+  const nextList = existing.map((sa) =>
+    sa.id === id ? { ...sa, name: nextName, pin: nextPin, permissions: nextPerms } : sa
+  );
+  saveSubAdminsLocalOnly(nextList);
+  const updatedSub = nextList.find((sa) => sa.id === id);
+  if (updatedSub) {
+    void syncSubAdminToCloud(updatedSub);
+  }
+  return { ok: true, list: nextList };
 }
 
 export function updateAdminSessionMode(mode: AdminSession['mode']): void {

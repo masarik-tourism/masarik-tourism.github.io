@@ -7,7 +7,9 @@ export const AnnouncementBanner: React.FC = () => {
   const config = useSiteConfig();
   const { lang } = useLanguage();
 
-  if (!config.announcementEnabled) return null;
+  if (!config.announcementEnabled || config.featureVisibility?.showAnnouncementsBanner === false) {
+    return null;
+  }
 
   const text =
     lang === 'en'

@@ -60,6 +60,19 @@ export default defineConfig({
     __APP_BUILD_VERSION__: JSON.stringify(BUILD_VERSION),
   },
   plugins: [react(), tailwindcss(), masarikAutoUpdatePlugin()],
+  build: {
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom'],
+          'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/messaging'],
+          'vendor-charts': ['recharts'],
+          'vendor-icons': ['lucide-react'],
+        },
+      },
+    },
+  },
   server: {
     host: '0.0.0.0',
     port: 3000,

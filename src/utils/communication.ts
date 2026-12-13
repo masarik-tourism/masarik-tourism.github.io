@@ -1,5 +1,5 @@
 import { TravelRepository } from '../data/travelData';
-import { formatPhoneToDialHref, getSiteConfig } from './siteConfigStore';
+import { formatPhoneToDialHref, formatPhoneToWhatsAppDigits, getSiteConfig } from './siteConfigStore';
 import {
   OFFICIAL_COMPANY_WHATSAPP_NUMBER,
   buildWhatsAppSendUrl,
@@ -12,8 +12,16 @@ export const CUSTOMER_SERVICE_PHONE_DISPLAY = '01128440008';
 
 export { buildSmsSendUrl, buildWhatsAppSendUrl };
 
-export function openCustomerServiceWhatsApp(message?: string): void {
-  const url = buildWhatsAppSendUrl(CUSTOMER_SERVICE_WHATSAPP_NUMBER, message);
+export function getActiveCompanyWhatsAppNumber(): string {
+  const cfg = getSiteConfig();
+  return formatPhoneToWhatsAppDigits(cfg.whatsappNumber || cfg.phoneNumber || CUSTOMER_SERVICE_WHATSAPP_NUMBER);
+}
+
+export function openCustomerServiceWhatsApp(message?: string, targetNumber?: string): void {
+  const num = targetNumber
+    ? formatPhoneToWhatsAppDigits(targetNumber)
+    : getActiveCompanyWhatsAppNumber();
+  const url = buildWhatsAppSendUrl(num, message);
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
@@ -35,10 +43,11 @@ export function dialPhoneNumber(phoneNumber?: string): void {
 }
 
 export function launchEmail(
-  email = TravelRepository.OFFICIAL_EMAIL,
+  email?: string,
   subject = '',
   body = ''
 ): void {
-  const mailtoUrl = `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const targetEmail = email || getSiteConfig().officialEmail || TravelRepository.OFFICIAL_EMAIL;
+  const mailtoUrl = `mailto:${targetEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   window.location.href = mailtoUrl;
 }
