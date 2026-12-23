@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Message
 import android.provider.Settings
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -24,6 +25,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -163,7 +165,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0A1926")),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.WHITE,
+                android.graphics.Color.WHITE
+            )
+        )
         MasarikNotificationHelper.ensureChannel(this)
         incomingPushPayload = MasarikNotificationHelper.extractPushPayload(intent)
         try {
@@ -260,6 +268,112 @@ private fun openExternalBrowser(context: Context, url: String) {
         context.startActivity(intent)
     } catch (_: Exception) {
     }
+}
+
+private val INTERNAL_APP_HOSTS = setOf(
+    "masarik-tourism.github.io",
+    "masarik-tourism.web.app",
+    "masarik-tourism.firebaseapp.com"
+)
+
+private val DIRECT_DOWNLOAD_REGEX =
+    Regex("""\.(apk|pdf|zip|rar|7z|doc|docx|xls|xlsx|csv)(\?|#|$)""", RegexOption.IGNORE_CASE)
+
+private fun handleWebViewUrlNavigation(
+    ctx: Context,
+    view: WebView?,
+    requestUri: Uri,
+    forceLoadInWebViewIfInternal: Boolean = false
+): Boolean {
+    val url = requestUri.toString()
+    val lowerUrl = url.lowercase()
+    val scheme = requestUri.scheme?.lowercase() ?: ""
+    val host = requestUri.host?.lowercase() ?: ""
+
+    // 1. Explicit direct file / APK downloads hand off to external system handler
+    if (DIRECT_DOWNLOAD_REGEX.containsMatchIn(url) ||
+        lowerUrl.contains("/releases/download/") ||
+        lowerUrl.contains("/releases/latest/download/")
+    ) {
+        openExternalBrowser(ctx, url)
+        return true
+    }
+
+    // 2. Explicit intent:// handoffs (e.g. user chooses "Open in Chrome") with fallback recovery
+    if (scheme == "intent" || lowerUrl.startsWith("intent:")) {
+        try {
+            val parsedIntent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            parsedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                ctx.startActivity(parsedIntent)
+            } catch (_: Exception) {
+                val fallbackUrl = parsedIntent.getStringExtra("browser_fallback_url")
+                if (!fallbackUrl.isNullOrBlank()) {
+                    if (fallbackUrl.startsWith("http://", ignoreCase = true) ||
+                        fallbackUrl.startsWith("https://", ignoreCase = true)
+                    ) {
+                        view?.loadUrl(fallbackUrl)
+                    } else {
+                        openExternalBrowser(ctx, fallbackUrl)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return true
+    }
+
+    // 3. Explicit communication & WhatsApp handoffs
+    if (lowerUrl.startsWith("sms:") ||
+        lowerUrl.startsWith("smsto:") ||
+        lowerUrl.startsWith("mms:") ||
+        lowerUrl.startsWith("tel:") ||
+        lowerUrl.startsWith("mailto:") ||
+        lowerUrl.startsWith("whatsapp:") ||
+        lowerUrl.startsWith("https://wa.me/") ||
+        lowerUrl.startsWith("http://wa.me/") ||
+        lowerUrl.contains("://api.whatsapp.com/") ||
+        lowerUrl.contains("://chat.whatsapp.com/")
+    ) {
+        try {
+            val externalIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            externalIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(externalIntent)
+        } catch (_: Exception) {
+        }
+        return true
+    }
+
+    // 4. Other non-web custom schemes hand off cleanly so WebView never triggers onReceivedError
+    if (scheme.isNotEmpty() &&
+        scheme != "http" &&
+        scheme != "https" &&
+        scheme != "about" &&
+        scheme != "data" &&
+        scheme != "blob" &&
+        scheme != "javascript" &&
+        scheme != "file"
+    ) {
+        try {
+            val externalIntent = Intent(Intent.ACTION_VIEW, requestUri)
+            externalIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(externalIntent)
+        } catch (_: Exception) {
+        }
+        return true
+    }
+
+    // 5. Keep all internal app hosts & regular http/https navigation strictly inside the WebView
+    if (forceLoadInWebViewIfInternal && (scheme == "http" || scheme == "https")) {
+        view?.loadUrl(url)
+        return true
+    }
+
+    if (host in INTERNAL_APP_HOSTS) {
+        return false
+    }
+
+    return false
 }
 
 private suspend fun checkLatestGitHubRelease(installedVersion: String): AppReleaseUpdate? =
@@ -601,13 +715,21 @@ fun MainWebViewScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .background(Color(0xFFF8FAFC))
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Safe-area top spacer matching the official dark navy header (#0A1926)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF0A1926))
+                .statusBarsPadding()
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Color(0xFFF8FAFC))
+        ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -625,6 +747,8 @@ fun MainWebViewScreen(
                         loadWithOverviewMode = true
                         builtInZoomControls = false
                         displayZoomControls = false
+                        setSupportMultipleWindows(true)
+                        javaScriptCanOpenWindowsAutomatically = true
                         cacheMode = WebSettings.LOAD_DEFAULT
                         mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         userAgentString = "$userAgentString MasarikApp/$installedVersion"
@@ -653,91 +777,7 @@ fun MainWebViewScreen(
                             request: WebResourceRequest?
                         ): Boolean {
                             val requestUri = request?.url ?: return false
-                            val url = requestUri.toString()
-                            val lowerUrl = url.lowercase()
-                            val scheme = requestUri.scheme?.lowercase() ?: ""
-                            val host = requestUri.host?.lowercase() ?: ""
-
-                            // Open .apk or GitHub download links in external browser
-                            if (url.endsWith(".apk", ignoreCase = true) ||
-                                url.contains(".apk?", ignoreCase = true) ||
-                                url.contains("/releases/download/", ignoreCase = true) ||
-                                url.contains("/releases/latest/download/", ignoreCase = true) ||
-                                url.contains("://github.com", ignoreCase = true)
-                            ) {
-                                openExternalBrowser(ctx, url)
-                                return true
-                            }
-
-                            // Handle intent:// links safely with automatic browser_fallback_url recovery
-                            if (scheme == "intent" || lowerUrl.startsWith("intent:")) {
-                                try {
-                                    val parsedIntent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
-                                    parsedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    try {
-                                        ctx.startActivity(parsedIntent)
-                                    } catch (_: Exception) {
-                                        val fallbackUrl = parsedIntent.getStringExtra("browser_fallback_url")
-                                        if (!fallbackUrl.isNullOrBlank()) {
-                                            if (fallbackUrl.startsWith("http://", ignoreCase = true) ||
-                                                fallbackUrl.startsWith("https://", ignoreCase = true)
-                                            ) {
-                                                view?.loadUrl(fallbackUrl)
-                                            } else {
-                                                openExternalBrowser(ctx, fallbackUrl)
-                                            }
-                                        }
-                                    }
-                                } catch (_: Exception) {
-                                }
-                                return true
-                            }
-
-                            // Handle SMS, MMS, Tel, Mailto & WhatsApp URIs cleanly outside WebView
-                            if (lowerUrl.startsWith("sms:") ||
-                                lowerUrl.startsWith("smsto:") ||
-                                lowerUrl.startsWith("mms:") ||
-                                lowerUrl.startsWith("tel:") ||
-                                lowerUrl.startsWith("mailto:") ||
-                                lowerUrl.startsWith("whatsapp:") ||
-                                lowerUrl.startsWith("https://wa.me/") ||
-                                lowerUrl.startsWith("http://wa.me/") ||
-                                lowerUrl.contains("api.whatsapp.com")
-                            ) {
-                                try {
-                                    val externalIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                    externalIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    ctx.startActivity(externalIntent)
-                                } catch (_: Exception) {
-                                }
-                                return true
-                            }
-
-                            // Route any other custom external scheme outside WebView so onReceivedError never fires
-                            if (scheme.isNotEmpty() &&
-                                scheme != "http" &&
-                                scheme != "https" &&
-                                scheme != "about" &&
-                                scheme != "data" &&
-                                scheme != "blob" &&
-                                scheme != "javascript" &&
-                                scheme != "file"
-                            ) {
-                                try {
-                                    val externalIntent = Intent(Intent.ACTION_VIEW, requestUri)
-                                    externalIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    ctx.startActivity(externalIntent)
-                                } catch (_: Exception) {
-                                }
-                                return true
-                            }
-
-                            // Allow internal navigation within masarik-tourism.github.io
-                            if (host == "masarik-tourism.github.io") {
-                                return false
-                            }
-
-                            return false
+                            return handleWebViewUrlNavigation(ctx, view, requestUri)
                         }
 
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -832,6 +872,39 @@ fun MainWebViewScreen(
                                 fileUploadCallback = null
                                 false
                             }
+                        }
+
+                        override fun onCreateWindow(
+                            view: WebView?,
+                            isDialog: Boolean,
+                            isUserGesture: Boolean,
+                            resultMsg: Message?
+                        ): Boolean {
+                            val mainView = view ?: return false
+                            val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                            val tempWebView = WebView(ctx).apply {
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        popupView: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean {
+                                        val uri = request?.url
+                                        if (uri != null) {
+                                            handleWebViewUrlNavigation(
+                                                ctx = ctx,
+                                                view = mainView,
+                                                requestUri = uri,
+                                                forceLoadInWebViewIfInternal = true
+                                            )
+                                        }
+                                        popupView?.destroy()
+                                        return true
+                                    }
+                                }
+                            }
+                            transport.webView = tempWebView
+                            resultMsg.sendToTarget()
+                            return true
                         }
                     }
 
@@ -1109,5 +1182,14 @@ fun MainWebViewScreen(
                 }
             )
         }
+        }
+
+        // Safe-area bottom spacer matching the white mobile bottom navigation bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .navigationBarsPadding()
+        )
     }
 }

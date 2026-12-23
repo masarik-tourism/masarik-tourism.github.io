@@ -623,7 +623,7 @@ export const LiveInlineEditorEngine: React.FC<{ rootId: string }> = ({ rootId })
         dir={dir}
         data-admin-overlay="true"
         data-no-admin-edit="true"
-        className="fixed bottom-[70px] md:bottom-4 inset-x-3 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 z-50 md:w-full md:max-w-3xl pointer-events-auto"
+        className="fixed safe-bottom-bar inset-x-3 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 z-50 md:w-full md:max-w-3xl pointer-events-auto"
       >
         {hasUnsavedChanges ? (
           <div className="bg-[#0A1926]/95 backdrop-blur-md text-white rounded-2xl border-2 border-[#C6A052] shadow-2xl px-3.5 py-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

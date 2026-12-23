@@ -11,6 +11,7 @@ import {
   getActiveCompanyWhatsAppNumber,
   openCustomerServiceWhatsApp,
 } from './utils/communication';
+import { installInternalNavigationGuard } from './utils/internalNavigation';
 import { Phone, Mail, MapPin, Clock, ShieldCheck, ArrowUpRight, ShieldAlert, X, Smartphone, RefreshCw } from 'lucide-react';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SiteUpdateBanner } from './components/SiteUpdateBanner';
@@ -741,8 +742,9 @@ export const App: React.FC = () => {
     }
   }, [isAdminActive, handlePushDeepLink]);
 
-  // Register FCM background Service Worker, foreground message handler, and SW/custom deep-link listeners
+  // Register FCM background Service Worker, foreground message handler, internal navigation guard, and SW/custom deep-link listeners
   useEffect(() => {
+    const removeNavGuard = installInternalNavigationGuard();
     void registerMessagingServiceWorker();
     const unsubForeground = subscribeForegroundFcmMessages(() => {
       playChatNotificationChime();
@@ -765,6 +767,7 @@ export const App: React.FC = () => {
     }
 
     return () => {
+      removeNavGuard();
       unsubForeground();
       window.removeEventListener(PUSH_NAVIGATE_EVENT, onCustomPushNav);
       if ('serviceWorker' in navigator) {
@@ -1150,7 +1153,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Professional Portal Footer */}
-      <footer className="bg-[#0A1926] text-white pt-12 pb-24 md:pb-10 border-t-2 border-[#C6A052]">
+      <footer className="bg-[#0A1926] text-white pt-12 safe-footer-pb border-t-2 border-[#C6A052]">
         <div className="max-w-5xl mx-auto px-4 grid grid-cols-1 md:grid-cols-4 gap-8 mb-10 text-xs sm:text-sm">
           {/* Col 1: Bio & Licensing */}
           <div className="space-y-3 md:col-span-2">
@@ -1387,7 +1390,7 @@ export const App: React.FC = () => {
           type="button"
           data-no-admin-edit="true"
           onClick={() => openCustomerServiceWhatsApp()}
-          className="fixed bottom-20 md:bottom-6 end-3 sm:end-5 z-30 w-12 h-12 rounded-full bg-[#25D366] hover:bg-[#128C7E] text-white border-2 border-white shadow-xl flex items-center justify-center transition-transform active:scale-95 cursor-pointer animate-pulse-float-a"
+          className="fixed safe-bottom-floating end-3 sm:end-5 z-30 w-12 h-12 rounded-full bg-[#25D366] hover:bg-[#128C7E] text-white border-2 border-white shadow-xl flex items-center justify-center transition-transform active:scale-95 cursor-pointer animate-pulse-float-a"
           title={t(
             `خدمة العملاء واتساب (${activeWhatsAppDisplay})`,
             `Customer Support WhatsApp (${activeWhatsAppDisplay})`

@@ -189,7 +189,7 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({
     <div
       aria-live="polite"
       data-testid="pull-to-refresh-indicator"
-      className="fixed top-0 left-1/2 z-50 pointer-events-none transition-transform duration-150 ease-out"
+      className="fixed top-0 left-1/2 z-50 pointer-events-none transition-transform duration-150 ease-out safe-top-pull"
       style={{
         transform: `translate(-50%, ${translateY}px)`,
         opacity: status === 'idle' ? 0 : Math.min(1, 0.35 + progress * 0.65),

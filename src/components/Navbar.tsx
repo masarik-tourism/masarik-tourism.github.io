@@ -342,7 +342,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <AnnouncementBanner />
 
       {/* Official Top Bar */}
-      <div className="bg-[#0A1926] text-white px-3 sm:px-4 py-1.5 text-xs font-semibold border-b border-[#C6A052]/40">
+      <div className="bg-[#0A1926] text-white px-3 sm:px-4 pb-1.5 pt-[calc(0.375rem+env(safe-area-inset-top,0px))] text-xs font-semibold border-b border-[#C6A052]/40">
         <div className="max-w-6xl mx-auto flex items-center justify-center text-center">
           <div className="flex items-center justify-center gap-1.5 sm:gap-2">
             <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#E5C887] shrink-0" />
@@ -1099,7 +1099,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Floating Refresh Toast */}
       {showRefreshToast && (
-        <div className="fixed top-14 sm:top-16 left-1/2 -translate-x-1/2 z-50 bg-[#0F2438] text-white text-xs font-bold px-4 py-2 rounded-full shadow-2xl border border-[#C6A052]/50 flex items-center gap-2 animate-in fade-in slide-in-from-top duration-200 pointer-events-none">
+        <div className="fixed safe-top-toast left-1/2 -translate-x-1/2 z-50 bg-[#0F2438] text-white text-xs font-bold px-4 py-2 rounded-full shadow-2xl border border-[#C6A052]/50 flex items-center gap-2 animate-in fade-in slide-in-from-top duration-200 pointer-events-none">
           <RotateCw className="w-3.5 h-3.5 text-[#E5C887] animate-spin" />
           <span>{t('جاري تحديث البيانات...', 'Refreshing data...')}</span>
         </div>

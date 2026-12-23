@@ -324,8 +324,6 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ isOpen, 
         <div className="bg-white border-t border-slate-200 px-5 py-3 flex items-center justify-between gap-3 shrink-0">
           <a
             href="/privacy.html"
-            target="_blank"
-            rel="noopener noreferrer"
             dir="ltr"
             style={{ unicodeBidi: 'isolate' }}
             className="text-[11px] font-bold text-[#0284C7] hover:underline"

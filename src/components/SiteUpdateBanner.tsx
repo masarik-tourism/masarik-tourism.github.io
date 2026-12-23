@@ -13,7 +13,7 @@ export const SiteUpdateBanner: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto md:max-w-md z-50 bg-[#0F2438] text-white border-2 border-[#C6A052] rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom duration-200"
+      className="fixed safe-bottom-floating right-4 left-4 md:left-auto md:max-w-md z-50 bg-[#0F2438] text-white border-2 border-[#C6A052] rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom duration-200"
     >
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="w-9 h-9 rounded-xl bg-[#C6A052]/20 text-[#E5C887] flex items-center justify-center shrink-0">

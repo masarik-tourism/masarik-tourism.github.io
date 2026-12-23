@@ -24,7 +24,7 @@ export const OfflineIndicator: React.FC = () => {
   if (isOnline) return null;
 
   return (
-    <div className="fixed bottom-24 end-4 z-50 flex items-center gap-2 rounded-xl bg-[#17344F] border border-[#C6A052] px-3.5 py-2 text-xs font-bold text-white shadow-xl animate-bounce">
+    <div className="fixed safe-bottom-indicator end-4 z-50 flex items-center gap-2 rounded-xl bg-[#17344F] border border-[#C6A052] px-3.5 py-2 text-xs font-bold text-white shadow-xl animate-bounce">
       <WifiOff className="w-4 h-4 text-[#E5C887]" />
       <span>
         {t('وضع عدم الاتصال — يتم عرض البيانات المخزنة', 'Offline Mode — Showing Cached Content')}
