@@ -29,6 +29,14 @@ import {
   syncTravelerToCloud,
 } from './travelerStore';
 import { setSavedClientPhone } from './deviceTrust';
+import {
+  detectEmbeddedWebView,
+  getFriendlyGoogleAuthError,
+  getWebViewGuidanceMessage,
+  isDisallowedUserAgentError,
+  isPopupBlockedOrUnsupportedError,
+  isPopupCancelledError,
+} from './googleAuthEnvironment';
 
 export interface GoogleAuthUserSnapshot {
   uid: string;
@@ -99,13 +107,31 @@ function extractGoogleUser(user: {
   };
 }
 
+export interface GoogleRedirectOutcome {
+  user?: GoogleAuthUserSnapshot;
+  disallowedWebView?: boolean;
+  error?: string;
+}
+
 export async function signInWithGoogleAuth(): Promise<{
   ok: boolean;
   user?: GoogleAuthUserSnapshot;
   redirected?: boolean;
+  usedRedirect?: boolean;
   cancelled?: boolean;
+  disallowedWebView?: boolean;
   error?: string;
 }> {
+  // Never trigger Google OAuth popup/redirect inside embedded WebViews where Google returns disallowed_useragent
+  const env = detectEmbeddedWebView();
+  if (env.isEmbedded) {
+    return {
+      ok: false,
+      disallowedWebView: true,
+      error: getWebViewGuidanceMessage('ar'),
+    };
+  }
+
   const provider = buildGoogleProvider();
 
   try {
@@ -114,71 +140,77 @@ export async function signInWithGoogleAuth(): Promise<{
     if (!snap.email) {
       return {
         ok: false,
-        error: 'تعذر قراءة البريد الإلكتروني من حساب Google.',
+        error: 'تعذر قراءة البريد الإلكتروني من حساب Google. يرجى المحاولة مرة أخرى أو الدخول برقم الهاتف والرقم السري.',
       };
     }
     return { ok: true, user: snap };
   } catch (err) {
-    const code =
-      err && typeof err === 'object' && 'code' in err
-        ? String((err as { code?: unknown }).code || '')
-        : '';
-
-    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    if (isPopupCancelledError(err)) {
       return { ok: false, cancelled: true };
     }
 
-    const shouldFallbackToRedirect =
-      code === 'auth/popup-blocked' ||
-      code === 'auth/operation-not-supported-in-this-environment' ||
-      (typeof window !== 'undefined' &&
-        Boolean((window as unknown as { AndroidBridge?: unknown }).AndroidBridge));
+    if (isDisallowedUserAgentError(err)) {
+      return {
+        ok: false,
+        disallowedWebView: true,
+        error: getWebViewGuidanceMessage('ar'),
+      };
+    }
 
-    if (shouldFallbackToRedirect) {
+    if (isPopupBlockedOrUnsupportedError(err)) {
       try {
         await signInWithRedirect(auth, provider);
-        return { ok: false, redirected: true };
+        return { ok: false, redirected: true, usedRedirect: true };
       } catch (redirectErr) {
-        const msg = redirectErr instanceof Error ? redirectErr.message : String(redirectErr);
+        if (isDisallowedUserAgentError(redirectErr)) {
+          return {
+            ok: false,
+            disallowedWebView: true,
+            error: getWebViewGuidanceMessage('ar'),
+          };
+        }
         return {
           ok: false,
-          error: `تعذر إتمام تسجيل الدخول بحساب Google: ${msg}`,
+          error: getFriendlyGoogleAuthError(redirectErr, 'ar'),
         };
       }
     }
 
-    if (code === 'auth/unauthorized-domain') {
-      return {
-        ok: false,
-        error:
-          'هذا النطاق غير مضاف بعد في قائمة النطاقات المصرح بها (Authorized Domains) داخل Firebase Authentication.',
-      };
-    }
-    if (code === 'auth/operation-not-allowed') {
-      return {
-        ok: false,
-        error:
-          'تسجيل الدخول عبر Google غير مفعّل بعد في Firebase Authentication داخل لوحة Firebase Console.',
-      };
-    }
-
-    const msg = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
-      error: `تعذر تسجيل الدخول عبر Google. (${msg})`,
+      error: getFriendlyGoogleAuthError(err, 'ar'),
+    };
+  }
+}
+
+export async function consumeGoogleRedirectOutcome(): Promise<GoogleRedirectOutcome> {
+  try {
+    const result = await getRedirectResult(auth);
+    if (!result?.user) return {};
+    const snap = extractGoogleUser(result.user);
+    if (!snap.email) {
+      return {
+        error: 'تعذر قراءة البريد الإلكتروني من حساب Google. يرجى الدخول برقم الهاتف والرقم السري.',
+      };
+    }
+    return { user: snap };
+  } catch (err) {
+    if (isPopupCancelledError(err)) return {};
+    if (isDisallowedUserAgentError(err)) {
+      return {
+        disallowedWebView: true,
+        error: getWebViewGuidanceMessage('ar'),
+      };
+    }
+    return {
+      error: getFriendlyGoogleAuthError(err, 'ar'),
     };
   }
 }
 
 export async function consumeGoogleRedirectResult(): Promise<GoogleAuthUserSnapshot | null> {
-  try {
-    const result = await getRedirectResult(auth);
-    if (!result?.user) return null;
-    const snap = extractGoogleUser(result.user);
-    return snap.email ? snap : null;
-  } catch {
-    return null;
-  }
+  const outcome = await consumeGoogleRedirectOutcome();
+  return outcome.user || null;
 }
 
 export async function findClientByGoogleCloud(

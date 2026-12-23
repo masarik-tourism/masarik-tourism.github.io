@@ -1,8 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Building2,
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   Loader2,
@@ -10,6 +13,7 @@ import {
   Phone,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   User,
   UserCheck,
   X,
@@ -21,7 +25,7 @@ import { getSavedClientPhone } from '../utils/deviceTrust';
 import {
   GoogleAuthUserSnapshot,
   completeGoogleOnboardingCloud,
-  consumeGoogleRedirectResult,
+  consumeGoogleRedirectOutcome,
   findClientByGoogleCloud,
   isValidNumericPin,
   loginOrRegisterPhonePinCloud,
@@ -29,6 +33,10 @@ import {
   signInWithGoogleAuth,
   startSessionForGoogleClientCloud,
 } from '../utils/dualAuthService';
+import {
+  buildOpenInChromeUrl,
+  detectEmbeddedWebView,
+} from '../utils/googleAuthEnvironment';
 import { openCustomerServiceWhatsApp } from '../utils/communication';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
@@ -86,11 +94,19 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
   const [accountType, setAccountType] = useState<AccountType>('individual');
   const [companyName, setCompanyName] = useState('');
 
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
+  const webViewInfo = useMemo(() => detectEmbeddedWebView(), []);
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
+  const chromeUrl = useMemo(() => buildOpenInChromeUrl(currentUrl), [currentUrl]);
+
   const [error, setError] = useState('');
   const [infoNotice, setInfoNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [isRedirectingGoogle, setIsRedirectingGoogle] = useState(false);
   const [showForgotHelp, setShowForgotHelp] = useState(false);
+  const [showWebViewNotice, setShowWebViewNotice] = useState<boolean>(webViewInfo.isEmbedded);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   // First-time Google onboarding state
   const [pendingGoogleUser, setPendingGoogleUser] = useState<GoogleAuthUserSnapshot | null>(null);
@@ -128,15 +144,24 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
     );
   };
 
-  // Catch returning mobile WebView / APK redirect sign-in result
+  // Catch returning mobile/desktop redirect sign-in result or error cleanly
   useEffect(() => {
     let active = true;
     void (async () => {
-      const redirectedUser = await consumeGoogleRedirectResult();
-      if (!active || !redirectedUser) return;
+      const outcome = await consumeGoogleRedirectOutcome();
+      if (!active) return;
+      if (outcome.disallowedWebView) {
+        setShowWebViewNotice(true);
+        return;
+      }
+      if (outcome.error) {
+        setError(outcome.error);
+        return;
+      }
+      if (!outcome.user) return;
       setIsGoogleLoading(true);
       try {
-        await handleResolvedGoogleUser(redirectedUser);
+        await handleResolvedGoogleUser(outcome.user);
       } finally {
         if (active) setIsGoogleLoading(false);
       }
@@ -146,23 +171,79 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
     };
   }, []);
 
+  const focusPhonePinSection = () => {
+    const el = phoneInputRef.current;
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => {
+      el.focus();
+    }, 150);
+  };
+
+  const handleCopyCurrentLink = async () => {
+    if (!currentUrl) return;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(currentUrl);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = currentUrl;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      setCopiedLink(false);
+    }
+  };
+
   const handleGoogleSignInClick = async () => {
     setError('');
     setInfoNotice('');
     setShowForgotHelp(false);
     onClearMagicLinkFeedback?.();
     onClearSessionExpiredAlert?.();
+
+    if (webViewInfo.isEmbedded) {
+      setShowWebViewNotice(true);
+      return;
+    }
+
     setIsGoogleLoading(true);
+    let keptRedirecting = false;
     try {
       const res = await signInWithGoogleAuth();
-      if (res.cancelled || res.redirected) return;
+      if (res.cancelled) return;
+      if (res.redirected) {
+        keptRedirecting = true;
+        setIsRedirectingGoogle(true);
+        return;
+      }
+      if (res.disallowedWebView) {
+        setShowWebViewNotice(true);
+        return;
+      }
       if (!res.ok || !res.user) {
-        setError(res.error || t('تعذر تسجيل الدخول عبر Google.', 'Google Sign-In failed.'));
+        setError(
+          res.error ||
+            t(
+              'تعذر تسجيل الدخول عبر Google حالياً. يمكنك الدخول فوراً برقم الهاتف والرقم السري.',
+              'Could not complete Google Sign-In right now. You can sign in immediately with Phone + PIN.'
+            )
+        );
         return;
       }
       await handleResolvedGoogleUser(res.user);
     } finally {
-      setIsGoogleLoading(false);
+      if (!keptRedirecting) {
+        setIsGoogleLoading(false);
+      }
     }
   };
 
@@ -538,12 +619,106 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
             <div className="p-5 sm:p-6 space-y-5">
               {/* OPTION A: CONTINUE WITH GOOGLE */}
               <div className="space-y-2.5">
+                {showWebViewNotice && (
+                  <div
+                    data-testid="auth-webview-notice"
+                    className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 space-y-3"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <Smartphone className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                      <div className="space-y-1 min-w-0">
+                        <p className="text-xs sm:text-[13px] font-black text-amber-950 leading-snug">
+                          {t(
+                            'تسجيل الدخول بحساب Google غير مدعوم داخل التطبيق أو المتصفح المدمج',
+                            'Google Sign-In is restricted inside embedded apps & browsers'
+                          )}
+                        </p>
+                        <p className="text-[11.5px] text-amber-900 leading-relaxed">
+                          {t(
+                            'لحماية حسابك، يمكنك تسجيل الدخول فوراً وبنفس المميزات عبر رقم الهاتف والرقم السري بالأسفل (يعمل 100% داخل التطبيق)، أو فتح الرابط في متصفح Chrome لإكمال الدخول عبر Google.',
+                            'For your security, please sign in immediately using your Phone Number + Numeric PIN below (works 100% natively here), or open this page in Chrome to use Google.'
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={focusPhonePinSection}
+                        data-testid="auth-webview-use-phone-btn"
+                        className="min-h-[42px] px-3 py-2 rounded-xl bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition shadow-xs"
+                      >
+                        <Phone className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t('الدخول بالهاتف والرقم السري', 'Use Phone + PIN')}</span>
+                      </button>
+
+                      {chromeUrl && (
+                        <a
+                          href={chromeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid="auth-webview-open-chrome-link"
+                          className="min-h-[42px] px-3 py-2 rounded-xl bg-white hover:bg-amber-100/70 border border-amber-400 text-amber-950 text-xs font-black flex items-center justify-center gap-1.5 transition"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          <span>{t('فتح في متصفح Chrome', 'Open in Chrome')}</span>
+                        </a>
+                      )}
+                    </div>
+
+                    {currentUrl && (
+                      <div className="flex items-center justify-center pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyCurrentLink()}
+                          data-testid="auth-webview-copy-link-btn"
+                          className="text-[11px] font-bold text-amber-900 hover:text-[#0F2438] inline-flex items-center gap-1.5 cursor-pointer underline-offset-2 hover:underline"
+                        >
+                          {copiedLink ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-700" />
+                              <span className="text-emerald-800">
+                                {t('تم نسخ الرابط — الصقه في Chrome', 'Link copied — paste in Chrome')}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>{t('نسخ الرابط لفتحه في Chrome', 'Copy link to open in Chrome')}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {isRedirectingGoogle && (
+                  <div
+                    data-testid="auth-google-redirect-banner"
+                    className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs font-bold text-[#0F2438] flex items-center gap-2"
+                  >
+                    <Loader2 className="w-4 h-4 animate-spin text-[#0284C7] shrink-0" />
+                    <span>
+                      {t(
+                        'جاري تحويلك لإتمام تسجيل الدخول بحساب Google...',
+                        'Redirecting you to complete Google Sign-In...'
+                      )}
+                    </span>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={() => void handleGoogleSignInClick()}
                   disabled={isGoogleLoading || isSubmitting}
                   data-testid="auth-google-signin-btn"
-                  className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-white hover:bg-slate-50 border-2 border-slate-300 hover:border-[#0F2438] text-[#0F2438] text-xs sm:text-sm font-black flex items-center justify-center gap-2.5 shadow-xs transition active:scale-[0.99] cursor-pointer disabled:opacity-60"
+                  className={`w-full min-h-[48px] px-4 py-3 rounded-2xl border-2 text-xs sm:text-sm font-black flex items-center justify-center gap-2.5 shadow-xs transition active:scale-[0.99] cursor-pointer disabled:opacity-60 ${
+                    showWebViewNotice
+                      ? 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                      : 'bg-white hover:bg-slate-50 border-slate-300 hover:border-[#0F2438] text-[#0F2438]'
+                  }`}
                 >
                   {isGoogleLoading ? (
                     <Loader2 className="w-5 h-5 animate-spin text-[#0284C7]" />
@@ -555,10 +730,15 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
                   </span>
                 </button>
                 <p className="text-[11px] text-center text-slate-500">
-                  {t(
-                    'دخول آمن بنقرة واحدة مع ربط بريدك ورقم الواتساب',
-                    'One-tap secure sign-in linked with your email & WhatsApp'
-                  )}
+                  {showWebViewNotice
+                    ? t(
+                        'متاح عند فتح الموقع مباشرة في متصفح Chrome أو Safari',
+                        'Available when opening the site directly in Chrome or Safari'
+                      )
+                    : t(
+                        'دخول آمن بنقرة واحدة مع ربط بريدك ورقم الواتساب',
+                        'One-tap secure sign-in linked with your email & WhatsApp'
+                      )}
                 </p>
               </div>
 
@@ -698,6 +878,7 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
                     <div className="relative">
                       <Phone className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
                       <input
+                        ref={phoneInputRef}
                         type="tel"
                         inputMode="numeric"
                         pattern="[0-9]*"
