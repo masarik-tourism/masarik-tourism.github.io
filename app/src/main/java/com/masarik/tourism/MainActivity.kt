@@ -165,35 +165,54 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = true
+
+        try {
+            enableEdgeToEdge()
+        } catch (_: Throwable) {
         }
-        MasarikNotificationHelper.ensureChannel(this)
-        incomingPushPayload = MasarikNotificationHelper.extractPushPayload(intent)
+
+        try {
+            MasarikNotificationHelper.ensureChannel(this)
+        } catch (_: Throwable) {
+        }
+
+        try {
+            incomingPushPayload = MasarikNotificationHelper.extractPushPayload(intent)
+        } catch (_: Throwable) {
+            incomingPushPayload = null
+        }
+
         try {
             FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
-                if (task.isSuccessful) {
-                    val token = task.result?.trim().orEmpty()
-                    if (token.isNotEmpty()) {
-                        MasarikNotificationHelper.saveFcmToken(this, token)
-                        val updateIntent = Intent(MasarikNotificationHelper.ACTION_FCM_TOKEN_UPDATED).apply {
-                            setPackage(packageName)
-                            putExtra(MasarikNotificationHelper.EXTRA_FCM_TOKEN, token)
+                try {
+                    if (task.isSuccessful) {
+                        val token = task.result?.trim().orEmpty()
+                        if (token.isNotEmpty()) {
+                            MasarikNotificationHelper.saveFcmToken(this, token)
+                            val updateIntent = Intent(MasarikNotificationHelper.ACTION_FCM_TOKEN_UPDATED).apply {
+                                setPackage(packageName)
+                                putExtra(MasarikNotificationHelper.EXTRA_FCM_TOKEN, token)
+                            }
+                            sendBroadcast(updateIntent)
                         }
-                        sendBroadcast(updateIntent)
                     }
+                } catch (_: Throwable) {
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
 
         setContent {
             MasarikTourismTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     val launchPush = remember { incomingPushPayload }
-                    val finalUrl = buildInitialWebUrl(TravelRepository.WEB_URL, launchPush)
+                    val finalUrl = remember(launchPush) {
+                        try {
+                            buildInitialWebUrl(TravelRepository.WEB_URL, launchPush)
+                        } catch (_: Throwable) {
+                            TravelRepository.WEB_URL
+                        }
+                    }
                     MainWebViewScreen(
                         targetUrl = finalUrl,
                         livePushPayload = incomingPushPayload,
@@ -202,6 +221,22 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+
+        // Apply system bar icon appearance AFTER setContent attaches decorView safely
+        try {
+            window?.decorView?.post {
+                try {
+                    window?.let { win ->
+                        WindowCompat.getInsetsController(win, win.decorView).apply {
+                            isAppearanceLightStatusBars = false
+                            isAppearanceLightNavigationBars = true
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -654,24 +689,36 @@ fun MainWebViewScreen(
             }
         }
         val filter = IntentFilter(MasarikNotificationHelper.ACTION_FCM_TOKEN_UPDATED)
-        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        try {
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        } catch (_: Throwable) {
+        }
         onDispose {
             try {
                 context.unregisterReceiver(receiver)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
     }
 
     LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } catch (_: Throwable) {
         }
-        fetchAndDispatchFcmToken.value.invoke()
-        availableUpdate = checkLatestGitHubRelease(installedVersion)
+        try {
+            fetchAndDispatchFcmToken.value.invoke()
+        } catch (_: Throwable) {
+        }
+        try {
+            availableUpdate = checkLatestGitHubRelease(installedVersion)
+        } catch (_: Throwable) {
+        }
     }
 
     LaunchedEffect(webViewInstance) {
@@ -731,42 +778,72 @@ fun MainWebViewScreen(
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                WebView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
+                val safeWebView = try {
+                    WebView(ctx)
+                } catch (_: Throwable) {
+                    hasError = true
+                    isLoading = false
+                    return@AndroidView android.view.View(ctx)
+                }
 
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        databaseEnabled = true
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                        builtInZoomControls = false
-                        displayZoomControls = false
-                        setSupportMultipleWindows(true)
-                        javaScriptCanOpenWindowsAutomatically = true
-                        cacheMode = WebSettings.LOAD_DEFAULT
-                        mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        userAgentString = "$userAgentString MasarikApp/$installedVersion"
+                safeWebView.apply {
+                    try {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    } catch (_: Throwable) {
+                    }
+
+                    try {
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            builtInZoomControls = false
+                            displayZoomControls = false
+                            cacheMode = WebSettings.LOAD_DEFAULT
+                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            try {
+                                setSupportMultipleWindows(true)
+                                javaScriptCanOpenWindowsAutomatically = true
+                            } catch (_: Throwable) {
+                            }
+                            try {
+                                val currentUa = userAgentString ?: ""
+                                userAgentString = "$currentUa MasarikApp/$installedVersion".trim()
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    } catch (_: Throwable) {
                     }
 
                     // Register JS-to-Android bridge for external URLs, Native OS Notifications & FCM Token
-                    addJavascriptInterface(
-                        AndroidBridge(
-                            context = ctx,
-                            onRequestNotificationPermission = { requestPostNotificationsPermission.value.invoke() },
-                            onRefreshFcmToken = { fetchAndDispatchFcmToken.value.invoke() }
-                        ),
-                        "AndroidBridge"
-                    )
+                    try {
+                        addJavascriptInterface(
+                            AndroidBridge(
+                                context = ctx,
+                                onRequestNotificationPermission = { requestPostNotificationsPermission.value.invoke() },
+                                onRefreshFcmToken = { fetchAndDispatchFcmToken.value.invoke() }
+                            ),
+                            "AndroidBridge"
+                        )
+                    } catch (_: Throwable) {
+                    }
 
                     // Secondary fallback: open external browser for all WebView download events
-                    setDownloadListener { url, _, _, _, _ ->
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        ctx.startActivity(intent)
+                    try {
+                        setDownloadListener { url, _, _, _, _ ->
+                            try {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                ctx.startActivity(intent)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    } catch (_: Throwable) {
                     }
 
                     webViewClient = object : WebViewClient() {
@@ -878,40 +955,59 @@ fun MainWebViewScreen(
                             isUserGesture: Boolean,
                             resultMsg: Message?
                         ): Boolean {
-                            val mainView = view ?: return false
-                            val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                            val tempWebView = WebView(ctx).apply {
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        popupView: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean {
-                                        val uri = request?.url
-                                        if (uri != null) {
-                                            handleWebViewUrlNavigation(
-                                                ctx = ctx,
-                                                view = mainView,
-                                                requestUri = uri,
-                                                forceLoadInWebViewIfInternal = true
-                                            )
+                            return try {
+                                val mainView = view ?: return false
+                                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                val tempWebView = WebView(ctx).apply {
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            popupView: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            try {
+                                                val uri = request?.url
+                                                if (uri != null) {
+                                                    handleWebViewUrlNavigation(
+                                                        ctx = ctx,
+                                                        view = mainView,
+                                                        requestUri = uri,
+                                                        forceLoadInWebViewIfInternal = true
+                                                    )
+                                                }
+                                            } catch (_: Throwable) {
+                                            }
+                                            popupView?.post {
+                                                try {
+                                                    popupView.destroy()
+                                                } catch (_: Throwable) {
+                                                }
+                                            }
+                                            return true
                                         }
-                                        popupView?.post { popupView.destroy() }
-                                        return true
                                     }
                                 }
+                                transport.webView = tempWebView
+                                resultMsg.sendToTarget()
+                                true
+                            } catch (_: Throwable) {
+                                false
                             }
-                            transport.webView = tempWebView
-                            resultMsg.sendToTarget()
-                            return true
                         }
                     }
 
-                    loadUrl(targetUrl)
+                    try {
+                        loadUrl(targetUrl)
+                    } catch (_: Throwable) {
+                        hasError = true
+                        isLoading = false
+                    }
                     webViewInstance = this
                 }
             },
             update = { view ->
-                webViewInstance = view
+                if (view is WebView) {
+                    webViewInstance = view
+                }
             }
         )
 

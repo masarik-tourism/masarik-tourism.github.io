@@ -71,7 +71,24 @@ jobs:
           else
             echo "Using repository app/google-services.json"
           fi
+          if [ ! -f "app/google-services.json" ]; then
+            echo "::error::app/google-services.json is missing!"
+            exit 1
+          fi
           ls -lh app/google-services.json
+          python3 -c '
+          import json, sys
+          with open("app/google-services.json", "r", encoding="utf-8") as fh:
+              data = json.load(fh)
+          project_id = data.get("project_info", {}).get("project_id", "")
+          pkgs = [
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name", "")
+              for c in data.get("client", [])
+          ]
+          print(f"google-services.json project_id={project_id}, packages={pkgs}")
+          if "com.masarik.tourism" not in pkgs:
+              print("::warning::com.masarik.tourism not found in google-services.json clients!")
+          '
 
       - name: Set Official Release Version 1.0.1
         run: |

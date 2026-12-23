@@ -51,33 +51,36 @@ internal object MasarikNotificationHelper {
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager =
-                context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                    ?: return
-            val existing = manager.getNotificationChannel(CHANNEL_ID)
-            if (existing != null) return
+            try {
+                val manager =
+                    context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                        ?: return
+                val existing = manager.getNotificationChannel(CHANNEL_ID)
+                if (existing != null) return
 
-            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val audioAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
+                val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
 
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "إشعارات مسارك للسياحة",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "تنبيهات المحادثات الفورية وتحديثات الطلبات والمستندات"
-                enableLights(true)
-                lightColor = android.graphics.Color.parseColor("#C6A052")
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0L, 250L, 120L, 250L)
-                setSound(soundUri, audioAttributes)
-                setShowBadge(true)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "إشعارات مسارك للسياحة",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "تنبيهات المحادثات الفورية وتحديثات الطلبات والمستندات"
+                    enableLights(true)
+                    lightColor = android.graphics.Color.parseColor("#C6A052")
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0L, 250L, 120L, 250L)
+                    setSound(soundUri, audioAttributes)
+                    setShowBadge(true)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                }
+                manager.createNotificationChannel(channel)
+            } catch (_: Throwable) {
             }
-            manager.createNotificationChannel(channel)
         }
     }
 
