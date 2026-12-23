@@ -21,7 +21,7 @@ jobs:
     - name: Set up Node.js
       uses: actions/setup-node@v5
       with:
-        node-version: 20
+        node-version: 22
         cache: 'npm'
 
     - name: Install Dependencies
@@ -41,10 +41,69 @@ jobs:
           downloads
           downloads/**
 
+    - name: Prepare Firebase Credentials
+      id: firebase_creds
+      env:
+        FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      run: |
+        node -e '
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          if (!fs.existsSync("dist/index.html")) {
+            console.error("::error::dist/index.html not found before Firebase Hosting deploy.");
+            process.exit(1);
+          }
+          if (!fs.existsSync("firebase.json")) {
+            console.error("::error::firebase.json not found in repository root.");
+            process.exit(1);
+          }
+
+          const rawSecret = (process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
+          if (!rawSecret) {
+            console.error("::error::GitHub secret FIREBASE_SERVICE_ACCOUNT is missing or empty. Add the Firebase Service Account JSON for project masarik-tourism under Settings > Secrets and variables > Actions.");
+            process.exit(1);
+          }
+
+          let jsonText = rawSecret;
+          if (!jsonText.startsWith("{")) {
+            try {
+              const decoded = Buffer.from(rawSecret.replace(/\s+/g, ""), "base64").toString("utf8").trim();
+              if (decoded.startsWith("{")) {
+                jsonText = decoded;
+              }
+            } catch {
+              // Keep jsonText as-is so JSON.parse reports a clean format error
+            }
+          }
+
+          let parsed;
+          try {
+            parsed = JSON.parse(jsonText);
+          } catch {
+            console.error("::error::FIREBASE_SERVICE_ACCOUNT is not valid JSON (or base64-encoded JSON). Paste the full downloaded service account JSON key into GitHub Secrets.");
+            process.exit(1);
+          }
+
+          if (!parsed.project_id || !parsed.client_email || !parsed.private_key) {
+            console.error("::error::FIREBASE_SERVICE_ACCOUNT JSON is missing required fields (project_id, client_email, private_key).");
+            process.exit(1);
+          }
+          if (parsed.project_id !== "masarik-tourism") {
+            console.error(`::error::FIREBASE_SERVICE_ACCOUNT belongs to project "${parsed.project_id}", expected "masarik-tourism".`);
+            process.exit(1);
+          }
+
+          const outPath = path.join(process.env.RUNNER_TEMP || "/tmp", "firebase-service-account.json");
+          fs.writeFileSync(outPath, JSON.stringify(parsed), { mode: 0o600 });
+          fs.appendFileSync(process.env.GITHUB_ENV, `GOOGLE_APPLICATION_CREDENTIALS=${outPath}\n`);
+          console.log("Firebase service account verified for project:", parsed.project_id);
+        '
+
     - name: Deploy to Firebase Hosting
-      uses: FirebaseExtended/action-hosting-deploy@v0
-      with:
-        repoToken: ${{ secrets.GITHUB_TOKEN }}
-        firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        channelId: live
-        projectId: masarik-tourism
+      run: |
+        npx --yes firebase-tools@latest deploy --only hosting --project masarik-tourism --non-interactive
+
+    - name: Cleanup Firebase Credentials
+      if: always()
+      run: rm -f "${RUNNER_TEMP:-/tmp}/firebase-service-account.json"
