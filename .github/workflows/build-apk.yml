@@ -97,7 +97,21 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew :app:assembleRelease -x test --no-daemon --stacktrace
+          set -o pipefail
+          LOG_FILE="$(mktemp)"
+          if ./gradlew :app:assembleRelease -x test --no-daemon --stacktrace 2>&1 | tee "$LOG_FILE"; then
+            rm -f "$LOG_FILE"
+          else
+            BUILD_EXIT=$?
+            echo "::group::Exact Build Error Summary"
+            echo "### Android APK Build Error Summary" >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            grep -E "^(e:|ERROR:|FAILURE:|> |Caused by:|\* What went wrong:)" "$LOG_FILE" | head -n 60 | tee -a "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            echo "::endgroup::"
+            rm -f "$LOG_FILE"
+            exit "$BUILD_EXIT"
+          fi
 
       - name: Prepare Output APK (Masarik-Tourism.apk)
         run: |

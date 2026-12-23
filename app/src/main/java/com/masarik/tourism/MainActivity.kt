@@ -25,7 +25,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -63,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import com.google.firebase.messaging.FirebaseMessaging
 import com.masarik.tourism.data.TravelRepository
 import com.masarik.tourism.ui.theme.MasarikTourismTheme
@@ -165,13 +165,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0A1926")),
-            navigationBarStyle = SystemBarStyle.light(
-                android.graphics.Color.WHITE,
-                android.graphics.Color.WHITE
-            )
-        )
+        enableEdgeToEdge()
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = true
+        }
         MasarikNotificationHelper.ensureChannel(this)
         incomingPushPayload = MasarikNotificationHelper.extractPushPayload(intent)
         try {
@@ -277,7 +275,7 @@ private val INTERNAL_APP_HOSTS = setOf(
 )
 
 private val DIRECT_DOWNLOAD_REGEX =
-    Regex("""\.(apk|pdf|zip|rar|7z|doc|docx|xls|xlsx|csv)(\?|#|$)""", RegexOption.IGNORE_CASE)
+    Regex("\\.(apk|pdf|zip|rar|7z|doc|docx|xls|xlsx|csv)(\\?|#|\$)", RegexOption.IGNORE_CASE)
 
 private fun handleWebViewUrlNavigation(
     ctx: Context,
@@ -717,7 +715,7 @@ fun MainWebViewScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Safe-area top spacer matching the official dark navy header (#0A1926)
-        Box(
+        Spacer(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color(0xFF0A1926))
@@ -897,7 +895,7 @@ fun MainWebViewScreen(
                                                 forceLoadInWebViewIfInternal = true
                                             )
                                         }
-                                        popupView?.destroy()
+                                        popupView?.post { popupView.destroy() }
                                         return true
                                     }
                                 }
@@ -1185,7 +1183,7 @@ fun MainWebViewScreen(
         }
 
         // Safe-area bottom spacer matching the white mobile bottom navigation bar
-        Box(
+        Spacer(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color.White)
