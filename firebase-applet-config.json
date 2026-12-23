@@ -1,12 +1,12 @@
 {
-  "projectId": "gen-lang-client-0015800098",
-  "appId": "1:588431549120:web:c10278b3df39d11a668325",
-  "apiKey": "AIzaSyBQr3KBjflgGkog8b5knhlW4AClpw5Iils",
-  "authDomain": "gen-lang-client-0015800098.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-masariktourism-bc99256d-aa39-4e56-8a59-94fe2aefe864",
-  "storageBucket": "gen-lang-client-0015800098.firebasestorage.app",
-  "messagingSenderId": "588431549120",
-  "measurementId": "",
-  "oAuthClientId": "588431549120-31olavgqt1l555kb7qrpv4iu28oma8qp.apps.googleusercontent.com",
+  "apiKey": "AIzaSyDMaYoqCRZvFz5PI5CDTCa1ypP-N3xYj24",
+  "authDomain": "masarik-tourism.firebaseapp.com",
+  "projectId": "masarik-tourism",
+  "storageBucket": "masarik-tourism.firebasestorage.app",
+  "messagingSenderId": "11183250724",
+  "appId": "1:11183250724:web:72392a18038cca44d327b1",
+  "measurementId": "G-NYRDMM099W",
+  "firestoreDatabaseId": "(default)",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }

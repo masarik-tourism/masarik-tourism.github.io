@@ -1,4 +1,9 @@
 import { initializeApp } from 'firebase/app';
+import {
+  getAnalytics,
+  isSupported as isAnalyticsSupported,
+  type Analytics,
+} from 'firebase/analytics';
 import { getAuth } from 'firebase/auth';
 import {
   doc,
@@ -7,9 +12,25 @@ import {
   initializeFirestore,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import rawFirebaseConfig from '../firebase-applet-config.json';
+
+export const firebaseConfig = {
+  apiKey: rawFirebaseConfig.apiKey,
+  authDomain: rawFirebaseConfig.authDomain,
+  projectId: rawFirebaseConfig.projectId,
+  storageBucket: rawFirebaseConfig.storageBucket,
+  messagingSenderId: rawFirebaseConfig.messagingSenderId,
+  appId: rawFirebaseConfig.appId,
+  measurementId: rawFirebaseConfig.measurementId,
+};
 
 export const app = initializeApp(firebaseConfig);
+
+const configuredDatabaseId = String(rawFirebaseConfig.firestoreDatabaseId || '').trim();
+const resolvedDatabaseId =
+  configuredDatabaseId && configuredDatabaseId !== '(default)'
+    ? configuredDatabaseId
+    : undefined;
 
 function createResilientFirestore(): Firestore {
   const isEmbeddedOrMobileWebView =
@@ -18,21 +39,40 @@ function createResilientFirestore(): Firestore {
       /Android|wv|WebView/i.test(window.navigator?.userAgent || '') ||
       window.location.hostname.includes('run.app'));
 
+  const settings = isEmbeddedOrMobileWebView
+    ? { experimentalForceLongPolling: true }
+    : { experimentalAutoDetectLongPolling: true };
+
   try {
-    return initializeFirestore(
-      app,
-      isEmbeddedOrMobileWebView
-        ? { experimentalForceLongPolling: true }
-        : { experimentalAutoDetectLongPolling: true },
-      firebaseConfig.firestoreDatabaseId
-    );
+    return resolvedDatabaseId
+      ? initializeFirestore(app, settings, resolvedDatabaseId)
+      : initializeFirestore(app, settings);
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    return resolvedDatabaseId
+      ? getFirestore(app, resolvedDatabaseId)
+      : getFirestore(app);
   }
 }
 
 export const db = createResilientFirestore();
 export const auth = getAuth(app);
+
+export let analytics: Analytics | null = null;
+if (
+  typeof window !== 'undefined' &&
+  typeof document !== 'undefined' &&
+  Boolean(firebaseConfig.measurementId)
+) {
+  void isAnalyticsSupported()
+    .then((supported) => {
+      if (supported) {
+        analytics = getAnalytics(app);
+      }
+    })
+    .catch(() => {
+      // Analytics is optional and may be blocked in restricted WebViews or ad blockers
+    });
+}
 
 export enum OperationType {
   CREATE = 'create',

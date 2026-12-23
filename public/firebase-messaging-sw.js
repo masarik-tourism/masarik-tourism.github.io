@@ -3,12 +3,13 @@ importScripts('https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js
 importScripts('https://www.gstatic.com/firebasejs/11.10.0/firebase-messaging-compat.js');
 
 var MASARIK_FIREBASE_CONFIG = {
-  projectId: 'gen-lang-client-0015800098',
-  appId: '1:588431549120:web:c10278b3df39d11a668325',
-  apiKey: 'AIzaSyBQr3KBjflgGkog8b5knhlW4AClpw5Iils',
-  authDomain: 'gen-lang-client-0015800098.firebaseapp.com',
-  storageBucket: 'gen-lang-client-0015800098.firebasestorage.app',
-  messagingSenderId: '588431549120',
+  apiKey: 'AIzaSyDMaYoqCRZvFz5PI5CDTCa1ypP-N3xYj24',
+  authDomain: 'masarik-tourism.firebaseapp.com',
+  projectId: 'masarik-tourism',
+  storageBucket: 'masarik-tourism.firebasestorage.app',
+  messagingSenderId: '11183250724',
+  appId: '1:11183250724:web:72392a18038cca44d327b1',
+  measurementId: 'G-NYRDMM099W',
 };
 
 function buildMasarikTargetUrl(data) {
