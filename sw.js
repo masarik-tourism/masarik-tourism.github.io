@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'masarik-cache-133-my0jvknb';
+const CACHE_VERSION = 'masarik-cache-134-my0k7y4m';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
