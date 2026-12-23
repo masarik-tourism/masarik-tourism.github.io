@@ -2070,13 +2070,13 @@ export async function loginWithTrustedDevicePinCloud(
 }> {
   const phone = normalizePhone(rawPhone);
   const cleanPin = normalizeArabicDigits(enteredPin).replace(/\D/g, '');
-  if (!/^[0-9]{8,20}$/.test(phone) || cleanPin.length !== 6) {
+  if (!/^[0-9]{8,20}$/.test(phone) || cleanPin.length < 4 || cleanPin.length > 8) {
     return {
       ok: false,
       error:
         lang === 'en'
-          ? 'Please enter your valid phone number and 6-digit PIN.'
-          : 'يرجى إدخال رقم الواتساب ورمز الـ PIN المكون من 6 أرقام.',
+          ? 'Please enter your valid phone number and numeric PIN (4-8 digits).'
+          : 'يرجى إدخال رقم الواتساب والرقم السري (4 إلى 8 أرقام).',
     };
   }
 
@@ -3600,7 +3600,7 @@ export async function setClientPinCloud(
 ): Promise<TravelerProfile | null> {
   const phone = normalizePhone(rawPhone);
   const cleanPin = normalizeArabicDigits(newPin).replace(/\D/g, '');
-  if (!/^[0-9]{8,20}$/.test(phone) || cleanPin.length !== 6) return null;
+  if (!/^[0-9]{8,20}$/.test(phone) || cleanPin.length < 4 || cleanPin.length > 8) return null;
 
   const all = getAllTravelers();
   let existing: TravelerProfile | undefined = all[phone];
@@ -4187,7 +4187,6 @@ export async function registerClientInstantCloud(
   const combinedName = `${cleanFirst} ${cleanLast}`.trim();
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const expiryIso = new Date(nowMs + OTP_VALIDITY_MS).toISOString();
   const path = `clients/${phone}`;
   const localAll = getAllTravelers();
   let existing: TravelerProfile | undefined = localAll[phone];
@@ -4206,9 +4205,6 @@ export async function registerClientInstantCloud(
 
   let targetProfile: TravelerProfile;
   if (existing) {
-    const isVerified = isClientAccountVerified(existing);
-    const keepFourDigit =
-      /^\d{4}$/.test(String(existing.otp || '')) && isOtpActiveAndUnexpired(existing);
     targetProfile = {
       ...existing,
       phone,
@@ -4216,18 +4212,15 @@ export async function registerClientInstantCloud(
       firstName: cleanFirst || existing.firstName,
       lastName: cleanLast || existing.lastName,
       name: combinedName || existing.name,
-      otp: keepFourDigit ? existing.otp : generateFourDigitVerificationCode(),
-      otpGeneratedAt: keepFourDigit ? existing.otpGeneratedAt || nowIso : nowIso,
-      otpExpiresAt: keepFourDigit ? existing.otpExpiresAt || expiryIso : expiryIso,
-      otpConsumed: isVerified ? existing.otpConsumed ?? true : false,
-      verified: isVerified,
-      accountStatus: isVerified ? 'verified' : 'pending_verification',
+      otpConsumed: true,
+      verified: true,
+      accountStatus: 'verified',
+      verifiedAt: existing.verifiedAt || nowIso,
       isOnline: true,
       lastSeenAt: nowIso,
       updatedAt: nowIso,
     };
   } else {
-    const freshCode = generateFourDigitVerificationCode();
     targetProfile = {
       phone,
       phoneNormalized: phone,
@@ -4235,14 +4228,13 @@ export async function registerClientInstantCloud(
       firstName: cleanFirst,
       lastName: cleanLast,
       name: combinedName || `مسافر (${formatPhoneForDisplay(phone)})`,
-      otp: freshCode,
-      otpGeneratedAt: nowIso,
-      otpExpiresAt: expiryIso,
-      otpConsumed: false,
+      otp: '',
+      otpConsumed: true,
       activatedByAdmin: false,
       trustedDevices: [],
-      verified: false,
-      accountStatus: 'pending_verification',
+      verified: true,
+      accountStatus: 'verified',
+      verifiedAt: nowIso,
       isOnline: true,
       lastSeenAt: nowIso,
       createdAt: nowIso,
@@ -4263,14 +4255,6 @@ export async function registerClientInstantCloud(
   });
 
   await syncTravelerToCloud(targetProfile);
-
-  if (!isClientAccountVerified(targetProfile)) {
-    notifyAdminsOfClientOtpRequest({
-      name: targetProfile.name,
-      phone: targetProfile.phone,
-      otp: targetProfile.otp,
-    });
-  }
 
   return { ok: true, phone, profile: targetProfile };
 }

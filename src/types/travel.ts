@@ -251,7 +251,7 @@ export interface ActiveSessionRecord {
   loggedInAt: string;
   lastActiveAt: string;
   expiresAt: string | null;
-  authMethod?: 'pin' | 'otp' | 'approval';
+  authMethod?: 'pin' | 'otp' | 'approval' | 'google';
 }
 
 export type DriveEndpointScope = 'all' | 'client_docs' | 'admin_deliverables';
@@ -267,6 +267,10 @@ export interface DriveStorageEndpoint {
 export interface TravelerProfile {
   phone: string;
   phoneNormalized?: string;
+  email?: string;
+  googleUid?: string;
+  googlePhotoUrl?: string;
+  authProvider?: 'phone_pin' | 'google' | 'google_and_phone';
   orderCode?: string;
   accountType?: AccountType;
   clientTier?: ClientPriorityTier;

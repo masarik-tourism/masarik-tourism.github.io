@@ -32,10 +32,10 @@ import {
   TRAVELERS_UPDATED_EVENT,
   TravelerProfileDraft,
   activateViaMagicLinkCloud,
+  forceRefreshClientsFromServerCloud,
   getActivePhone,
   getActiveTraveler,
   getAllTravelers,
-  getPendingVerificationPhone,
   getTravelerDisplayNames,
   getTravelerSessionMeta,
   logoutTravelerSession,
@@ -67,14 +67,8 @@ import {
 } from './utils/fcmPushService';
 import { evaluatePassportValidity } from './utils/passportValidity';
 import { consumeSessionExpiredNotice } from './utils/deviceTrust';
-import { QuickOtpModal } from './components/QuickOtpModal';
-import {
-  PendingOtpSnapshotEntry,
-  buildAdminNewOtpPushNotification,
-  findNewPendingOtpTrigger,
-  getPendingOtpClients,
-} from './utils/adminOtpHelpers';
-import { isClientAccountVerified } from './utils/whatsappHelpers';
+import { PullToRefresh } from './components/PullToRefresh';
+import { forceRefreshActiveTravelerCloud } from './utils/dualAuthService';
 import {
   ChatThreadSummary,
   TravelerProfile,
@@ -83,7 +77,12 @@ import {
 import { FacebookIcon } from './components/FacebookIcon';
 import { WhatsAppIcon } from './components/WhatsAppIcon';
 import { useLanguage } from './contexts/LanguageContext';
-import { getSiteConfig, subscribeSiteConfigCloud, useSiteConfig } from './utils/siteConfigStore';
+import {
+  fetchSiteConfigFromCloud,
+  getSiteConfig,
+  subscribeSiteConfigCloud,
+  useSiteConfig,
+} from './utils/siteConfigStore';
 import { subscribeCmsCloud } from './utils/cmsStore';
 import { saveAdminFcmTokenCloud, subscribeAdminsCloud } from './utils/adminAuthStore';
 import { useAdmin } from './contexts/AdminContext';
@@ -183,9 +182,7 @@ export const App: React.FC = () => {
   const [activeTraveler, setActiveTraveler] = useState<TravelerProfile | null>(() =>
     getActiveTraveler()
   );
-  const [pendingOtpPhone, setPendingOtpPhoneState] = useState<string | null>(() =>
-    getActivePhone() ? null : getPendingVerificationPhone()
-  );
+  const [pendingOtpPhone, setPendingOtpPhoneState] = useState<string | null>(null);
   const updatePendingOtpPhone = useCallback((phone: string | null) => {
     setPendingOtpPhoneState(phone);
     setPendingVerificationPhone(phone);
@@ -225,17 +222,11 @@ export const App: React.FC = () => {
     nonce: number;
   } | null>(null);
   const [adminTravelers, setAdminTravelers] = useState<TravelerProfile[]>([]);
-  const [quickOtpModalOpen, setQuickOtpModalOpen] = useState(false);
   const pendingAdminPushRef = useRef<PushDeepLinkPayload | null>(null);
-  const adminOtpSnapRef = useRef<Map<string, PendingOtpSnapshotEntry>>(new Map());
-  const adminOtpHydratedRef = useRef(false);
 
-  // Restore OTP hold screen automatically if client registered as pending_verification and reopened the page
   useEffect(() => {
     void recordUniqueDailyVisit();
-    if (!getActivePhone() && getPendingVerificationPhone()) {
-      setTravelerSection((curr) => curr || 'account');
-    }
+    setPendingVerificationPhone(null);
   }, []);
 
   // Lifted Draft State: preserved across full-page navigation until explicit Save or Cancel
@@ -577,25 +568,14 @@ export const App: React.FC = () => {
     prevAdminUnreadRef.current = null;
     prevAdminThreadsRef.current = null;
     prevAdminClientsSnapRef.current = null;
-    adminOtpSnapRef.current = new Map();
-    adminOtpHydratedRef.current = false;
     if (!isAdminActive) {
       setAdminChatThreads({});
       setAdminTravelers([]);
-      setQuickOtpModalOpen(false);
       return;
     }
 
     const initialList = Object.values(getAllTravelers());
     setAdminTravelers(initialList);
-    if (initialList.length > 0) {
-      const initResult = findNewPendingOtpTrigger(new Map(), initialList, false);
-      adminOtpSnapRef.current = initResult.nextSnapshot;
-      adminOtpHydratedRef.current = true;
-    }
-    const hydrateTimer = window.setTimeout(() => {
-      adminOtpHydratedRef.current = true;
-    }, 2000);
 
     const unsubClients = subscribeAllClientsCloud();
     const unsubThreads = subscribeAllChatThreads((threadsMap) => {
@@ -637,19 +617,6 @@ export const App: React.FC = () => {
       const allList = Object.values(allMap);
       setAdminTravelers(allList);
 
-      const otpCheck = findNewPendingOtpTrigger(
-        adminOtpSnapRef.current,
-        allList,
-        adminOtpHydratedRef.current
-      );
-      adminOtpSnapRef.current = otpCheck.nextSnapshot;
-      if (!adminOtpHydratedRef.current && allList.length > 0) {
-        adminOtpHydratedRef.current = true;
-      }
-      if (otpCheck.triggeredClient) {
-        playChatNotificationChime(false);
-      }
-
       const nextSnap: Record<
         string,
         { docs: number; receipts: number; preferredVisa: string }
@@ -672,29 +639,15 @@ export const App: React.FC = () => {
         const clientLabel = prof ? getTravelerDisplayNames(prof).fullDisplayName || ph : ph;
         if (!old) {
           playChatNotificationChime(false);
-          if (prof && !isClientAccountVerified(prof)) {
-            const otpPush = buildAdminNewOtpPushNotification({
-              name: clientLabel,
-              phone: ph,
-              otp: prof.otp || '',
-            });
-            void showBrowserPushNotification({
-              title: otpPush.title,
-              body: otpPush.body,
-              tag: `masarik-quick-otp-${ph}`,
-              data: { role: 'admin', action: 'quick_otp', phone: ph },
-            });
-          } else {
-            void showBrowserPushNotification({
-              title: t(`مسارك للإنجاز السياحي — عميل جديد: ${clientLabel}`, `Masarik Tourism — New Client: ${clientLabel}`),
-              body: t(
-                'تم تسجيل حساب أو طلب جديد — اضغط لفتح ملف العميل.',
-                'New client or order registered — tap to open client folder.'
-              ),
-              tag: `masarik-admin-folder-${ph}`,
-              data: { role: 'admin', action: 'client_folder', phone: ph },
-            });
-          }
+          void showBrowserPushNotification({
+            title: t(`مسارك للإنجاز السياحي — عميل جديد: ${clientLabel}`, `Masarik Tourism — New Client: ${clientLabel}`),
+            body: t(
+              'تم تسجيل حساب أو طلب جديد — اضغط لفتح ملف العميل.',
+              'New client or order registered — tap to open client folder.'
+            ),
+            tag: `masarik-admin-folder-${ph}`,
+            data: { role: 'admin', action: 'client_folder', phone: ph },
+          });
           break;
         }
         if (
@@ -725,7 +678,6 @@ export const App: React.FC = () => {
     window.addEventListener(TRAVELERS_UPDATED_EVENT, handleClientsChangeForAdminPush);
 
     return () => {
-      window.clearTimeout(hydrateTimer);
       unsubClients();
       unsubThreads();
       window.removeEventListener(TRAVELERS_UPDATED_EVENT, handleClientsChangeForAdminPush);
@@ -739,8 +691,7 @@ export const App: React.FC = () => {
           pendingAdminPushRef.current = null;
           setAdminMode('dashboard');
           if (payload.action === 'quick_otp') {
-            setAdminRequestedTab({ tab: 'messages_otp', nonce: Date.now() });
-            setQuickOtpModalOpen(true);
+            setAdminRequestedTab({ tab: 'individuals', nonce: Date.now() });
           } else if (payload.action === 'passport_update' && payload.phone) {
             setAdminRequestedFolder({
               phone: payload.phone,
@@ -1060,7 +1011,16 @@ export const App: React.FC = () => {
     [setAdminMode]
   );
 
-  const adminPendingOtpClients = isAdminActive ? getPendingOtpClients(adminTravelers) : [];
+  const handlePullToRefresh = useCallback(async () => {
+    const tasks: Array<Promise<unknown>> = [fetchSiteConfigFromCloud()];
+    if (isAdminActive) {
+      tasks.push(forceRefreshClientsFromServerCloud());
+    }
+    if (activeTravelerPhone) {
+      tasks.push(forceRefreshActiveTravelerCloud(activeTravelerPhone));
+    }
+    await Promise.allSettled(tasks);
+  }, [isAdminActive, activeTravelerPhone]);
 
   return (
     <div
@@ -1069,6 +1029,9 @@ export const App: React.FC = () => {
       dir={dir}
       className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F2438] selection:bg-[#0284C7]/20"
     >
+      {/* Native-feeling Mobile Pull-to-Refresh Gesture */}
+      <PullToRefresh onRefresh={handlePullToRefresh} />
+
       {/* Organized Navigation Bar + Slim Logged-in Sub-Navbar */}
       <Navbar
         currentTab={currentTab}
@@ -1082,8 +1045,7 @@ export const App: React.FC = () => {
         chatUnreadCount={chatUnreadCount}
         adminChatThreads={adminChatThreads}
         onOpenAdminChat={handleOpenAdminChatFromFloating}
-        pendingOtpCount={adminPendingOtpClients.length}
-        onOpenQuickOtp={() => setQuickOtpModalOpen(true)}
+        pendingOtpCount={0}
         onOpenPrivacyPolicy={() => setPrivacyModalOpen(true)}
       />
 
@@ -1407,18 +1369,6 @@ export const App: React.FC = () => {
         onClose={() => setPrivacyModalOpen(false)}
       />
 
-      {/* Global Quick OTP Activation Modal (Accessible by Admin from Home & All Tabs) */}
-      <QuickOtpModal
-        isOpen={quickOtpModalOpen && isAdminActive}
-        onClose={() => setQuickOtpModalOpen(false)}
-        travelers={adminTravelers}
-        pendingOtpClients={adminPendingOtpClients}
-        onOpenFullOtpTab={() => {
-          setAdminMode('dashboard');
-          setAdminRequestedTab({ tab: 'messages_otp', nonce: Date.now() });
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-      />
 
       {/* Offline Mode Alert */}
       <OfflineIndicator />

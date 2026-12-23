@@ -319,7 +319,6 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
 
   const getDefaultTab = (): DashboardTab => {
     if (canManageClients) return 'individuals';
-    if (canActivateOtp) return 'messages_otp';
     if (canEditContent) return 'ads';
     return 'settings';
   };
@@ -903,13 +902,7 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
     for (const tr of travelers) {
       const prev = seenClientStateRef.current.get(tr.phone);
       const isNewClient = !prev;
-      const isFreshOtpRequest =
-        Boolean(prev) &&
-        !isClientAccountVerified(tr) &&
-        Boolean(tr.otpGeneratedAt) &&
-        prev?.otpGeneratedAt !== tr.otpGeneratedAt;
-
-      if (isNewClient || isFreshOtpRequest) {
+      if (isNewClient) {
         triggeredClient = tr;
         break;
       }
@@ -922,8 +915,8 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
       setRealtimeAlert({
         phone: triggeredClient.phone,
         name: displayName || triggeredClient.phone,
-        otp: triggeredClient.otp || '',
-        isPendingVerification: !isClientAccountVerified(triggeredClient),
+        otp: '',
+        isPendingVerification: false,
         timestamp: new Date().toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', {
           hour: '2-digit',
           minute: '2-digit',
@@ -3498,9 +3491,7 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
               <div className="min-w-0 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-black text-[#0F2438] text-sm">
-                    {realtimeAlert.isPendingVerification
-                      ? t('طلب تفعيل عميل جديد الآن!', 'New Client Verification Request!')
-                      : t('تحديث حساب عميل وارد الآن!', 'Incoming Client Update!')}
+                    {t('تسجيل عميل جديد الآن!', 'New Client Registered!')}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10.5px] font-black tabular-nums">
                     {realtimeAlert.timestamp}
@@ -3511,11 +3502,6 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
                   <span dir="ltr" className="tabular-nums text-[#0F2438]">
                     {formatPhoneForDisplay(realtimeAlert.phone)}
                   </span>
-                  {realtimeAlert.otp && (
-                    <span className="ms-2 text-[#0284C7] font-black tabular-nums">
-                      OTP: {realtimeAlert.otp}
-                    </span>
-                  )}
                 </p>
               </div>
             </div>
@@ -3524,14 +3510,14 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
               <button
                 type="button"
                 onClick={() => {
-                  setActiveTab('messages_otp');
-                  setSelectedClientPhone(null);
+                  setActiveTab('individuals');
+                  setSelectedClientPhone(realtimeAlert.phone);
                   setRealtimeAlert(null);
                 }}
                 className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] text-xs font-black flex items-center gap-1.5 cursor-pointer transition"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{t('معالجة وتفعيل الآن', 'Handle & Activate Now')}</span>
+                <span>{t('فتح ملف العميل', 'Open Client Folder')}</span>
               </button>
               <button
                 type="button"
@@ -3921,12 +3907,8 @@ export const AdminDashboardWorkspace: React.FC<AdminDashboardWorkspaceProps> = (
               }`}
             >
               <MessageSquare className="w-4 h-4 shrink-0" />
-              <span>{t('الرسائل وتفعيل OTP', 'OTP & Receipts')}</span>
-              {pendingCount > 0 ? (
-                <span className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-red-600 text-white text-[10.5px] font-black flex items-center justify-center tabular-nums">
-                  {pendingCount}
-                </span>
-              ) : messagesBadgeCount > 0 ? (
+              <span>{t('الإيصالات والإشعارات', 'Receipts & Alerts')}</span>
+              {messagesBadgeCount > 0 ? (
                 <span className="px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[10.5px] font-black tabular-nums">
                   {clientMessagesAndReceipts.length}
                 </span>

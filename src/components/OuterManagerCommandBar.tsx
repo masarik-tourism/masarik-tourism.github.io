@@ -34,7 +34,6 @@ import {
 } from '../utils/travelerStore';
 import {
   hasClientActiveOrder,
-  isClientAccountVerified,
   isClientOrderCompleted,
 } from '../utils/whatsappHelpers';
 import {
@@ -120,7 +119,7 @@ export const OuterManagerCommandBar: React.FC<OuterManagerCommandBarProps> = ({
       (tr) => hasClientActiveOrder(tr) && !isClientOrderCompleted(tr)
     );
     const onlineClients = travelers.filter((tr) => isUserCurrentlyOnline(tr));
-    const pendingOtpCount = travelers.filter((tr) => !isClientAccountVerified(tr)).length;
+    const googleLinkedCount = travelers.filter((tr) => Boolean(tr.googleUid || tr.email)).length;
     const staleDocsCount = travelers.filter(
       (tr) => tr.accountType !== 'b2b_partner' && evaluateClientDocumentStaleness(tr).isStale
     ).length;
@@ -134,7 +133,7 @@ export const OuterManagerCommandBar: React.FC<OuterManagerCommandBarProps> = ({
       activeOrderClients: activeOrderClients.slice(0, 4),
       activeOrdersTotal: activeOrderClients.length,
       onlineCount: onlineClients.length,
-      pendingOtpCount,
+      googleLinkedCount,
       staleDocsCount,
       b2cActiveTotal: b2cActive.length,
       b2cUrgent,
@@ -481,10 +480,10 @@ export const OuterManagerCommandBar: React.FC<OuterManagerCommandBarProps> = ({
                     <span className="text-slate-300">{t('متصل الآن', 'Online')}</span>
                   </div>
                   <div className="rounded-lg bg-white/5 px-1.5 py-1.5">
-                    <span className="block font-black text-amber-300 text-sm tabular-nums">
-                      {summary.pendingOtpCount}
+                    <span className="block font-black text-sky-300 text-sm tabular-nums">
+                      {summary.googleLinkedCount}
                     </span>
-                    <span className="text-slate-300">{t('تفعيل OTP', 'Pending OTP')}</span>
+                    <span className="text-slate-300">{t('حساب Google', 'Google')}</span>
                   </div>
                   <div className="rounded-lg bg-white/5 px-1.5 py-1.5">
                     <span className="block font-black text-red-300 text-sm tabular-nums">
@@ -496,16 +495,10 @@ export const OuterManagerCommandBar: React.FC<OuterManagerCommandBarProps> = ({
 
                 <button
                   type="button"
-                  onClick={() =>
-                    onOpenDashboardTab(summary.pendingOtpCount > 0 ? 'messages_otp' : 'individuals')
-                  }
+                  onClick={() => onOpenDashboardTab('individuals')}
                   className="w-full py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[#E5C887] text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition"
                 >
-                  <span>
-                    {summary.pendingOtpCount > 0
-                      ? t('تفعيل حسابات OTP', 'Handle Pending OTPs')
-                      : t('دليل العملاء الكامل', 'Open Clients CRM')}
-                  </span>
+                  <span>{t('دليل العملاء الكامل', 'Open Clients CRM')}</span>
                   <ExternalLink className="w-3 h-3" />
                 </button>
               </div>

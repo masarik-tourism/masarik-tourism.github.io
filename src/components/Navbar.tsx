@@ -20,7 +20,6 @@ import {
   MessageSquare,
   MessageCircle,
   Building2,
-  KeyRound,
   RefreshCw,
   Settings,
 } from 'lucide-react';
@@ -50,7 +49,6 @@ import {
 import { saveAdminFcmTokenCloud } from '../utils/adminAuthStore';
 import { getDisplayableDriveImageUrl } from '../utils/firebaseStorageHelper';
 import { performFullCacheAndUiCleanup } from '../utils/cacheCleanup';
-import { isClientAccountVerified } from '../utils/whatsappHelpers';
 import { ChatThreadSummary, TravelerProfile } from '../types/travel';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAdmin } from '../contexts/AdminContext';
@@ -92,8 +90,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   chatUnreadCount = 0,
   adminChatThreads,
   onOpenAdminChat,
-  pendingOtpCount = 0,
-  onOpenQuickOtp,
   onOpenPrivacyPolicy,
 }) => {
   const { lang, isAr, toggleLang, t } = useLanguage();
@@ -542,9 +538,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {siteConfig.personalManagerPhone || SUPER_ADMIN_PRIMARY_PHONE}
                   </span>
                 )}
-                {(totalAdminUnreadCount > 0 || pendingOtpCount > 0) && (
+                {totalAdminUnreadCount > 0 && (
                   <span className="min-w-[16px] h-[16px] md:min-w-[17px] md:h-[17px] px-1 rounded-full bg-red-600 text-white text-[9px] md:text-[9.5px] font-black flex items-center justify-center tabular-nums">
-                    {totalAdminUnreadCount + pendingOtpCount}
+                    {totalAdminUnreadCount}
                   </span>
                 )}
               </button>
@@ -574,7 +570,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 />
               ) : activeTraveler?.accountType === 'b2b_partner' ? (
                 <Building2 className="w-3.5 h-3.5 text-[#9E7B33] shrink-0" />
-              ) : isClientAccountVerified(activeTraveler) ? (
+              ) : activeTraveler ? (
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
               ) : (
                 <UserCheck className="w-3.5 h-3.5 text-[#9E7B33] shrink-0" />
@@ -895,32 +891,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             <Phone className="w-4 h-4" />
           </button>
 
-          {/* Floating Quick Access "أكواد OTP" Icon for Admin across Home & All Tabs */}
-          {isAdminActive && hasPermission('activate_otp') && (
-            <button
-              type="button"
-              onClick={() => onOpenQuickOtp?.()}
-              data-testid="admin-floating-quick-otp-btn"
-              className={`pointer-events-auto relative w-9 h-9 sm:w-10 sm:h-10 rounded-full border shadow-md backdrop-blur-md flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                pendingOtpCount > 0
-                  ? 'bg-red-600 hover:bg-red-700 text-white border-red-200 animate-pulse'
-                  : 'bg-[#0F2438]/95 hover:bg-[#163B65] text-[#E5C887] border-[#C6A052]/80'
-              }`}
-              title={
-                pendingOtpCount > 0
-                  ? t(`أكواد OTP (${pendingOtpCount} بانتظار التفعيل)`, `OTP Codes (${pendingOtpCount} pending)`)
-                  : t('أكواد التفعيل (OTP)', 'OTP Activation Codes')
-              }
-              aria-label={t('أكواد التفعيل السريعة OTP', 'Quick OTP Codes')}
-            >
-              <KeyRound className="w-4 h-4" />
-              {pendingOtpCount > 0 && (
-                <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black leading-none flex items-center justify-center border-2 border-white shadow-sm animate-pulse tabular-nums">
-                  {pendingOtpCount > 99 ? '99+' : pendingOtpCount}
-                </span>
-              )}
-            </button>
-          )}
 
           {/* Floating Quick Chat Widget — strictly visible ONLY to signed-in Clients, B2B Partners & Admin */}
           {(canAdminQuickChat || activeTraveler) && siteConfig.featureVisibility.showLiveChatWidget !== false && (() => {
@@ -1197,9 +1167,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     )}
                   </div>
                 </div>
-                {(totalAdminUnreadCount > 0 || pendingOtpCount > 0) && (
+                {totalAdminUnreadCount > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black tabular-nums shrink-0">
-                    {totalAdminUnreadCount + pendingOtpCount} {t('تنبيه', 'alerts')}
+                    {totalAdminUnreadCount} {t('تنبيه', 'alerts')}
                   </span>
                 )}
               </div>
@@ -1262,14 +1232,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
               <span
                 className={`text-[11px] font-bold ${
-                  isClientAccountVerified(activeTraveler) ? 'text-emerald-800' : 'text-orange-700'
+                  activeTraveler ? 'text-emerald-800' : 'text-[#0F2438]'
                 }`}
               >
-                {activeTraveler
-                  ? isClientAccountVerified(activeTraveler)
-                    ? t('✅ موثق', '✅ Verified')
-                    : t('⚠️ غير موثق', '⚠️ Unverified')
-                  : t('دخول', 'Sign In')}
+                {activeTraveler ? t('✅ نشط ومفعّل', '✅ Active') : t('دخول', 'Sign In')}
               </span>
             </button>
           )}

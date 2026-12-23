@@ -27,7 +27,6 @@ import {
   Edit3,
   Lock,
   Smartphone,
-  ShieldAlert,
   CalendarCheck2,
   Check,
   Bell,
@@ -52,8 +51,8 @@ import {
 } from 'lucide-react';
 import { AppointmentQrPassModal } from './AppointmentQrPassModal';
 import { DirectChatPanel } from './DirectChatPanel';
+import { DualAuthCard } from './DualAuthCard';
 import {
-  AccountType,
   ChatThreadSummary,
   DocumentReviewStatus,
   FamilyMember,
@@ -66,51 +65,33 @@ import {
   FAMILY_RELATIONSHIPS,
   TravelerProfileDraft,
   VISA_ORDER_STATUSES,
-  buildClientOtpWhatsAppUrl,
   buildOrderCodeFromPhone,
-  checkClientAccountAndDeviceCloud,
   commitTravelerProfileDraftCloud,
   compressImageToDataUrl,
   deleteFamilyMemberCloud,
-  digitsOnly,
   formatPhoneForDisplay,
   getOrderStatusStageIndex,
   getRelationshipLabel,
   getTravelerDisplayNames,
-  initiateTravelerOtpLoginCloud,
-  loginClientInstantCloud,
-  loginWithClientPinCloud,
   logoutTravelerSession,
   markClientNotificationsReadCloud,
-  normalizeArabicDigits,
-  normalizePhone,
   readFileAsAiDataUrl,
-  registerClientInstantCloud,
-  requestAccountSecurityOtpCloud,
   saveClientFcmTokenCloud,
   saveFamilyMemberCloud,
-  setClientPinCloud,
-  completePinSetupSessionCloud,
   splitPassportName,
-  startTravelerSession,
-  subscribePendingClientCloud,
   updateTravelerProfileDetails,
   uploadAndSaveAvatarImmediateCloud,
   uploadBatchFilesToTravelerCloud,
-  verifyAccountSecurityOtpCloud,
-  verifyClientOptionalCodeCloud,
-  verifyLoginOtpCloud,
 } from '../utils/travelerStore';
 import {
+  changeClientPinDirectCloud,
+  isValidNumericPin,
+  normalizeNumericPin,
+} from '../utils/dualAuthService';
+import {
   hasClientActiveOrder,
-  isClientAccountVerified,
   isClientOrderCompleted,
 } from '../utils/whatsappHelpers';
-import {
-  clearSavedClientPhone,
-  getSavedClientPhone,
-  setSavedClientPhone,
-} from '../utils/deviceTrust';
 import {
   buildPassportUpdateDirectUrl,
   getBrowserNotificationPermission,
@@ -152,15 +133,6 @@ export interface PendingPostAuthFlow {
   isPinReset?: boolean;
 }
 
-type LoggedOutAuthStage =
-  | 'phone_entry'
-  | 'register_details'
-  | 'pin_login'
-  | 'otp_verify'
-  | 'pin_setup';
-
-type OtpPurpose = 'first_login' | 'forgot_pin';
-
 interface TravelerWorkspaceScreenProps {
   activeTraveler: TravelerProfile | null;
   sessionMeta?: TravelerSessionMeta | null;
@@ -198,9 +170,7 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
   draft,
   onUpdateDraft,
   onResetDraft,
-  pendingOtpPhone,
   onSetPendingOtpPhone,
-  pendingPostAuthFlow,
   onSetPendingPostAuthFlow,
   magicLinkFeedback,
   onClearMagicLinkFeedback,
@@ -224,7 +194,6 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
     openControlCenter,
   } = useAdmin();
   const BackArrow = isAr ? ArrowRight : ArrowLeft;
-  const initialSavedPhone = !activeTraveler && !pendingOtpPhone && !pendingPostAuthFlow ? getSavedClientPhone() : '';
   const passportExpiryInputRef = useRef<HTMLInputElement>(null);
   const [highlightPassportUpdate, setHighlightPassportUpdate] = useState(false);
 
@@ -245,42 +214,6 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
     focusPassportUpdateFields();
   }, [passportFocusNonce, activeTraveler?.phone]);
 
-  // Simple Auth Flow (1-Time Activation via OTP / Link / Admin -> Personal 6-Digit PIN + 12h Auto-Lock)
-  const [authStage, setAuthStage] = useState<LoggedOutAuthStage>(() =>
-    initialSavedPhone ? 'pin_login' : 'phone_entry'
-  );
-  const [otpPurpose, setOtpPurpose] = useState<OtpPurpose>('first_login');
-  const [trustedPhone, setTrustedPhone] = useState(() => initialSavedPhone);
-  const [detectedClientName, setDetectedClientName] = useState('');
-  const [detectedAccountType, setDetectedAccountType] = useState<AccountType>('individual');
-  const [detectedCompanyName, setDetectedCompanyName] = useState('');
-  const [loginFirstName, setLoginFirstName] = useState('');
-  const [loginLastName, setLoginLastName] = useState('');
-  const [loginPhone, setLoginPhone] = useState(() => initialSavedPhone);
-  const [authError, setAuthError] = useState('');
-  const [isCheckingPhone, setIsCheckingPhone] = useState(false);
-  const [isInitiatingOtp, setIsInitiatingOtp] = useState(false);
-
-  // Fast 6-digit PIN Login
-  const [pinLoginInput, setPinLoginInput] = useState('');
-  const [showPinLogin, setShowPinLogin] = useState(false);
-  const [pinLoginError, setPinLoginError] = useState('');
-  const [isLoggingInWithPin, setIsLoggingInWithPin] = useState(false);
-
-  // Logged-out Step 2 OTP unlock (with 24h validity countdown & Admin real-time instant activation)
-  const [otpInput, setOtpInput] = useState('');
-  const [otpError, setOtpError] = useState('');
-  const [otpInfoBanner, setOtpInfoBanner] = useState('');
-  const [otpExpiresAt, setOtpExpiresAt] = useState<string | null>(null);
-  const [otpRemainingMs, setOtpRemainingMs] = useState<number | null>(null);
-  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
-
-  // Create / Reset Personal 6-digit PIN
-  const [newPinInput, setNewPinInput] = useState('');
-  const [confirmPinInput, setConfirmPinInput] = useState('');
-  const [showSetupPins, setShowSetupPins] = useState(false);
-  const [pinSetupError, setPinSetupError] = useState('');
-  const [isSavingPin, setIsSavingPin] = useState(false);
 
   // Client Header Notification Bell Modal State
   const [showClientBellModal, setShowClientBellModal] = useState(false);
@@ -299,7 +232,7 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
     type: 'success' | 'error';
     text: string;
   } | null>(null);
-  const [changePinStep, setChangePinStep] = useState<'idle' | 'otp' | 'new_pin'>('idle');
+  const [changePinStep, setChangePinStep] = useState<'idle' | 'new_pin'>('idle');
   const [changePinOtpInput, setChangePinOtpInput] = useState('');
   const [changePinNewInput, setChangePinNewInput] = useState('');
   const [changePinConfirmInput, setChangePinConfirmInput] = useState('');
@@ -360,42 +293,6 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
   const [memberAiExtractedBadge, setMemberAiExtractedBadge] = useState(false);
   const [memberClarityWarning, setMemberClarityWarning] = useState<string | null>(null);
   const [copiedFieldKey, setCopiedFieldKey] = useState<string | null>(null);
-  const [optionalVerifyCode, setOptionalVerifyCode] = useState('');
-  const [isVerifyingOptionalCode, setIsVerifyingOptionalCode] = useState(false);
-  const [optionalVerifyFeedback, setOptionalVerifyFeedback] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
-
-  const handleOptionalCodeVerify = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeTraveler || isVerifyingOptionalCode) return;
-    setOptionalVerifyFeedback(null);
-    setIsVerifyingOptionalCode(true);
-    try {
-      const res = await verifyClientOptionalCodeCloud(
-        activeTraveler.phone,
-        optionalVerifyCode,
-        lang
-      );
-      if (!res.ok) {
-        setOptionalVerifyFeedback({
-          type: 'error',
-          text:
-            res.error ||
-            t('تعذر التحقق من الكود المدخل.', 'Could not verify the entered code.'),
-        });
-        return;
-      }
-      setOptionalVerifyCode('');
-      setOptionalVerifyFeedback({
-        type: 'success',
-        text: t('تم توثيق حسابك بنجاح ✅', 'Your account has been verified ✅'),
-      });
-    } finally {
-      setIsVerifyingOptionalCode(false);
-    }
-  };
 
   const handleCopyFieldValue = async (key: string, value: string) => {
     const clean = (value || '').trim();
@@ -418,240 +315,11 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
   const walletFileInputRef = useRef<HTMLInputElement>(null);
   const memberPassportInputRef = useRef<HTMLInputElement>(null);
   const memberPersonalPhotoInputRef = useRef<HTMLInputElement>(null);
-  const otpBoxRefs = useRef<Array<HTMLInputElement | null>>([]);
-  const pinBoxRefs = useRef<Array<HTMLInputElement | null>>([]);
-  const hydratedPendingPhoneRef = useRef<string | null>(null);
-  const hydratedSavedPhoneRef = useRef<string | null>(null);
 
   // Refresh browser notification permission whenever client bell modal opens
   useEffect(() => {
     setClientBellPermission(getBrowserNotificationPermission());
   }, [showClientBellModal, activeTraveler?.fcmToken, activeTraveler?.pushNotificationsEnabled]);
-
-  // Sync Magic Link / external pending post-auth stage cleanly
-  useEffect(() => {
-    if (activeTraveler) {
-      hydratedPendingPhoneRef.current = null;
-      hydratedSavedPhoneRef.current = null;
-      return;
-    }
-    if (pendingPostAuthFlow) {
-      setTrustedPhone(pendingPostAuthFlow.phone);
-      setAuthStage(pendingPostAuthFlow.stage);
-      if (pendingPostAuthFlow.isPinReset) {
-        setOtpPurpose('forgot_pin');
-      }
-      setPinSetupError('');
-      setNewPinInput('');
-      setConfirmPinInput('');
-      return;
-    }
-    if (
-      pendingOtpPhone &&
-      authStage !== 'otp_verify' &&
-      authStage !== 'pin_setup' &&
-      authStage !== 'pin_login'
-    ) {
-      setTrustedPhone(pendingOtpPhone);
-      setAuthStage('otp_verify');
-    }
-  }, [pendingPostAuthFlow, pendingOtpPhone, activeTraveler, authStage]);
-
-  // Re-hydrate pending_verification state from Firestore when page reloads mid-verification
-  useEffect(() => {
-    if (activeTraveler || pendingPostAuthFlow || !pendingOtpPhone) return;
-    if (hydratedPendingPhoneRef.current === pendingOtpPhone) return;
-    hydratedPendingPhoneRef.current = pendingOtpPhone;
-
-    let cancelled = false;
-    void checkClientAccountAndDeviceCloud(pendingOtpPhone).then((check) => {
-      if (cancelled) return;
-      if (!check.exists || !check.profile) {
-        onSetPendingOtpPhone(null);
-        setAuthStage('phone_entry');
-        return;
-      }
-
-      const profile = check.profile;
-      setTrustedPhone(profile.phone);
-      setSavedClientPhone(profile.phone);
-      if (profile.name) setDetectedClientName(profile.name);
-      setDetectedAccountType(check.accountType);
-      setDetectedCompanyName(check.companyName || profile.companyName || '');
-      if (profile.otpExpiresAt && !profile.otpConsumed) {
-        setOtpExpiresAt(profile.otpExpiresAt);
-      }
-
-      if (otpPurpose === 'forgot_pin') {
-        setAuthStage('otp_verify');
-        return;
-      }
-
-      if (!check.hasPin) {
-        onSetPendingOtpPhone(null);
-        void loginClientInstantCloud(profile.phone);
-        return;
-      }
-
-      onSetPendingOtpPhone(null);
-      setAuthStage('pin_login');
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    activeTraveler,
-    pendingPostAuthFlow,
-    pendingOtpPhone,
-    otpPurpose,
-    onSetPendingOtpPhone,
-    onSetPendingPostAuthFlow,
-  ]);
-
-  // Auto-hydrate saved client phone into instant 6-digit PIN screen or instant session (no OTP hold)
-  useEffect(() => {
-    if (activeTraveler || pendingPostAuthFlow || pendingOtpPhone) return;
-    const saved = getSavedClientPhone();
-    if (!saved) return;
-    if (hydratedSavedPhoneRef.current === saved && authStage === 'pin_login' && trustedPhone === saved) {
-      return;
-    }
-    hydratedSavedPhoneRef.current = saved;
-    setTrustedPhone(saved);
-    setLoginPhone(saved);
-    setAuthStage('pin_login');
-
-    let cancelled = false;
-    void checkClientAccountAndDeviceCloud(saved).then((check) => {
-      if (cancelled) return;
-      if (!check.exists || !check.profile) {
-        clearSavedClientPhone();
-        setTrustedPhone('');
-        setLoginPhone('');
-        setAuthStage('phone_entry');
-        return;
-      }
-
-      const profile = check.profile;
-      setTrustedPhone(profile.phone);
-      setSavedClientPhone(profile.phone);
-      if (profile.name) setDetectedClientName(profile.name);
-      setDetectedAccountType(check.accountType);
-      setDetectedCompanyName(check.companyName || profile.companyName || '');
-
-      if (!check.hasPin) {
-        onSetPendingOtpPhone(null);
-        onSetPendingPostAuthFlow?.(null);
-        void loginClientInstantCloud(profile.phone);
-        return;
-      }
-
-      setAuthStage('pin_login');
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    activeTraveler,
-    pendingPostAuthFlow,
-    pendingOtpPhone,
-    authStage,
-    trustedPhone,
-    onSetPendingOtpPhone,
-    onSetPendingPostAuthFlow,
-  ]);
-
-  // Live 1-second countdown ticker for 24-hour OTP validity window
-  useEffect(() => {
-    if (activeTraveler || authStage !== 'otp_verify' || !otpExpiresAt) {
-      setOtpRemainingMs(null);
-      return;
-    }
-    const updateRemaining = () => {
-      const exp = Date.parse(otpExpiresAt);
-      if (!Number.isFinite(exp)) {
-        setOtpRemainingMs(null);
-        return;
-      }
-      setOtpRemainingMs(Math.max(0, exp - Date.now()));
-    };
-    updateRemaining();
-    const timer = window.setInterval(updateRemaining, 1000);
-    return () => window.clearInterval(timer);
-  }, [activeTraveler, authStage, otpExpiresAt]);
-
-  // Real-time Firestore listener while waiting on OTP screen:
-  // If Admin taps "تفعيل وتأكيد الحساب فوراً (بدون كود) ✅", immediately move client to PIN setup (or unlock)
-  useEffect(() => {
-    if (activeTraveler || authStage !== 'otp_verify') return;
-    const waitPhone = pendingOtpPhone || trustedPhone;
-    if (!waitPhone) return;
-
-    return subscribePendingClientCloud(waitPhone, (cloudProfile) => {
-      if (cloudProfile.otpExpiresAt && !cloudProfile.otpConsumed) {
-        setOtpExpiresAt(cloudProfile.otpExpiresAt);
-      }
-
-      if (
-        cloudProfile.verified === true &&
-        cloudProfile.accountStatus !== 'pending_verification' &&
-        (cloudProfile.activatedByAdmin || cloudProfile.adminBypassOtpAt) &&
-        otpPurpose !== 'forgot_pin'
-      ) {
-        const verifiedPhone = cloudProfile.phone;
-        setTrustedPhone(verifiedPhone);
-        setSavedClientPhone(verifiedPhone);
-        if (cloudProfile.name) setDetectedClientName(cloudProfile.name);
-        setOtpInput('');
-        setOtpError('');
-
-        const hasPin = Boolean(
-          cloudProfile.pinHash && /^[a-f0-9]{64}$/.test(cloudProfile.pinHash)
-        );
-
-        if (!hasPin) {
-          onSetPendingPostAuthFlow?.({
-            phone: verifiedPhone,
-            stage: 'pin_setup',
-            isPinReset: false,
-          });
-          setNewPinInput('');
-          setConfirmPinInput('');
-          setPinSetupError('');
-          setOtpInfoBanner(
-            t(
-              'تم تفعيل حسابك فوراً من قبل الإدارة! أنشئ الرقم السري الخاص بك (6 أرقام PIN) الآن.',
-              'Your account has been instantly activated by Admin! Create your 6-digit PIN now.'
-            )
-          );
-          setAuthStage('pin_setup');
-          return;
-        }
-
-        // Verified client with an existing PIN -> unlock 12-hour session directly
-        startTravelerSession(verifiedPhone, 'trusted', {
-          persistInLocalStorage: true,
-          cloudRegistered: true,
-        });
-        onSetPendingOtpPhone(null);
-        onSetPendingPostAuthFlow?.(null);
-        setAuthStage('phone_entry');
-        onChangeSubTab('account');
-      }
-    });
-  }, [
-    activeTraveler,
-    authStage,
-    pendingOtpPhone,
-    trustedPhone,
-    otpPurpose,
-    onSetPendingPostAuthFlow,
-    onSetPendingOtpPhone,
-    onChangeSubTab,
-    t,
-  ]);
 
   const handleDirectDownload = async (key: string, url: string, filename: string) => {
     if (!url) return;
@@ -904,485 +572,6 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
     setTimeout(() => setFamilySectionFeedback(null), 3500);
   };
 
-  // Step 1A: Smart Phone Lookup (Verified + PIN -> PIN Login | Verified no PIN -> PIN Setup | Pending -> OTP | New -> Register)
-  const handleCheckPhoneContinue = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    setOtpError('');
-    setPinLoginError('');
-    onClearMagicLinkFeedback?.();
-    onClearSessionExpiredAlert?.();
-
-    const normalized = normalizePhone(loginPhone);
-    if (normalized.length < 8) {
-      setAuthError(
-        t(
-          'يرجى إدخال رقم واتساب صحيح (مثل: 01012345678).',
-          'Please enter a valid WhatsApp number (e.g. 01012345678).'
-        )
-      );
-      return;
-    }
-
-    setIsCheckingPhone(true);
-    try {
-      const check = await checkClientAccountAndDeviceCloud(loginPhone);
-      if (!check.validPhone || !check.phone) {
-        setAuthError(t('رقم الواتساب غير صالح.', 'Invalid WhatsApp number.'));
-        return;
-      }
-
-      setTrustedPhone(check.phone);
-
-      if (check.exists && check.profile) {
-        setDetectedClientName(check.profile.name || '');
-        setDetectedAccountType(check.accountType);
-        setDetectedCompanyName(check.companyName || check.profile.companyName || '');
-
-        setSavedClientPhone(check.phone);
-
-        // If client already created a 6-digit PIN -> fast PIN login
-        if (check.hasPin) {
-          setPinLoginInput('');
-          setPinLoginError('');
-          onSetPendingOtpPhone(null);
-          onSetPendingPostAuthFlow?.(null);
-          setAuthStage('pin_login');
-          return;
-        }
-
-        // Instant entry without OTP hold (whether verified or unverified)
-        const instantLoginRes = await loginClientInstantCloud(check.phone);
-        if (!instantLoginRes.ok) {
-          setAuthError(
-            instantLoginRes.error || t('تعذر الدخول حالياً.', 'Could not sign in right now.')
-          );
-          return;
-        }
-        onSetPendingOtpPhone(null);
-        onSetPendingPostAuthFlow?.(null);
-        setAuthStage('phone_entry');
-        onChangeSubTab('account');
-        return;
-      }
-
-      // Brand new client -> gather First & Last Name then enter immediately (verified: false)
-      setDetectedClientName('');
-      setAuthStage('register_details');
-    } catch (err) {
-      console.error('Phone lookup error:', err);
-      setAuthError(
-        t(
-          'تعذر التحقق من رقم الواتساب حالياً بسبب ضعف الاتصال. يرجى المحاولة مرة أخرى.',
-          'Unable to verify your WhatsApp number right now due to a connection issue. Please try again.'
-        )
-      );
-    } finally {
-      setIsCheckingPhone(false);
-    }
-  };
-
-  // Step 1B: Instant Client Registration (verified: false) -> Immediate Entry Without OTP Gate
-  const handleInitiateLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    setOtpError('');
-    setOtpInfoBanner('');
-    onClearMagicLinkFeedback?.();
-    onClearSessionExpiredAlert?.();
-
-    const cleanFirst = loginFirstName.trim();
-    const cleanLast = loginLastName.trim();
-    const targetPhone = trustedPhone || loginPhone;
-    const normalized = normalizePhone(targetPhone);
-
-    if (!cleanFirst || !cleanLast || normalized.length < 8) {
-      setAuthError(
-        t(
-          'يرجى إدخال الاسم الأول والاسم الأخير (حسب الجواز) ورقم واتساب صحيح.',
-          'Please enter your First Name, Last Name (as on passport), and a valid WhatsApp number.'
-        )
-      );
-      return;
-    }
-
-    setIsInitiatingOtp(true);
-    try {
-      const res = await registerClientInstantCloud(cleanFirst, cleanLast, targetPhone);
-      if (!res.ok || !res.phone) {
-        setAuthError(res.error || t('تعذر إنشاء الحساب حالياً.', 'Could not create account.'));
-        return;
-      }
-      setTrustedPhone(res.phone);
-      setSavedClientPhone(res.phone);
-      setDetectedClientName(`${cleanFirst} ${cleanLast}`.trim());
-      onSetPendingOtpPhone(null);
-      onSetPendingPostAuthFlow?.(null);
-      setOtpInput('');
-      setAuthStage('phone_entry');
-      onChangeSubTab('account');
-    } finally {
-      setIsInitiatingOtp(false);
-    }
-  };
-
-  // Trusted Device Fast PIN Entry Helpers
-  const pinLoginDigits = Array.from({ length: 6 }, (_, i) => {
-    const clean = normalizeArabicDigits(pinLoginInput).replace(/\D/g, '');
-    return clean[i] || '';
-  });
-
-  const handlePinBoxChange = (index: number, rawValue: string) => {
-    setPinLoginError('');
-    const digits = normalizeArabicDigits(rawValue).replace(/\D/g, '');
-
-    if (!digits) {
-      const next = [...pinLoginDigits];
-      next[index] = '';
-      setPinLoginInput(next.join(''));
-      return;
-    }
-
-    if (digits.length > 1) {
-      const pasted = digits.slice(0, 6);
-      setPinLoginInput(pasted);
-      const focusIdx = Math.min(5, pasted.length - 1);
-      pinBoxRefs.current[focusIdx]?.focus();
-      return;
-    }
-
-    const next = [...pinLoginDigits];
-    next[index] = digits;
-    setPinLoginInput(next.join(''));
-    if (index < 5) {
-      pinBoxRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handlePinBoxKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace') {
-      if (!pinLoginDigits[index] && index > 0) {
-        e.preventDefault();
-        const next = [...pinLoginDigits];
-        next[index - 1] = '';
-        setPinLoginInput(next.join(''));
-        pinBoxRefs.current[index - 1]?.focus();
-      }
-    } else if (e.key === 'ArrowLeft' && index > 0) {
-      e.preventDefault();
-      pinBoxRefs.current[index - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && index < 5) {
-      e.preventDefault();
-      pinBoxRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handlePinBoxPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    setPinLoginError('');
-    const raw = e.clipboardData.getData('text') || '';
-    const digits = normalizeArabicDigits(raw).replace(/\D/g, '').slice(0, 6);
-    if (!digits) return;
-    setPinLoginInput(digits);
-    const focusIdx = Math.min(5, digits.length - 1);
-    pinBoxRefs.current[focusIdx]?.focus();
-  };
-
-  const handlePinLoginSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetPhone = trustedPhone || normalizePhone(loginPhone);
-    if (!targetPhone) return;
-    setPinLoginError('');
-
-    const cleanPin = normalizeArabicDigits(pinLoginInput).replace(/\D/g, '');
-    if (cleanPin.length !== 6) {
-      setPinLoginError(
-        t('يرجى إدخال رمز الـ PIN المكون من 6 أرقام.', 'Please enter your 6-digit PIN.')
-      );
-      return;
-    }
-
-    setIsLoggingInWithPin(true);
-    try {
-      const res = await loginWithClientPinCloud(targetPhone, cleanPin, lang);
-      if (!res.ok) {
-        if (res.needsPinSetup) {
-          onSetPendingPostAuthFlow?.({
-            phone: targetPhone,
-            stage: 'pin_setup',
-            isPinReset: false,
-          });
-          setNewPinInput('');
-          setConfirmPinInput('');
-          setPinSetupError('');
-          setAuthStage('pin_setup');
-          return;
-        }
-        if (res.fallbackToOtp) {
-          const sec = await requestAccountSecurityOtpCloud(targetPhone, { forceNew: true });
-          onSetPendingOtpPhone(targetPhone);
-          setOtpExpiresAt(sec.otpExpiresAt || null);
-          setOtpPurpose('first_login');
-          setOtpInput('');
-          setOtpError(res.error || '');
-          setAuthStage('otp_verify');
-          return;
-        }
-        setPinLoginError(
-          res.error || t('الرقم السري (PIN) غير صحيح.', 'Incorrect 6-digit PIN.')
-        );
-        return;
-      }
-
-      setSavedClientPhone(targetPhone);
-      setPinLoginInput('');
-      setAuthStage('phone_entry');
-      onSetPendingOtpPhone(null);
-      onSetPendingPostAuthFlow?.(null);
-      onClearSessionExpiredAlert?.();
-      onChangeSubTab('account');
-    } finally {
-      setIsLoggingInWithPin(false);
-    }
-  };
-
-  const handleSwitchPinLoginToForgotOtp = async () => {
-    const targetPhone = trustedPhone || normalizePhone(loginPhone);
-    if (!targetPhone) return;
-    setPinLoginError('');
-    setIsLoggingInWithPin(true);
-    try {
-      const res = await requestAccountSecurityOtpCloud(targetPhone, { forceNew: true });
-      if (!res.ok) {
-        setPinLoginError(
-          res.error || t('تعذر إرسال طلب استعادة الرقم السري.', 'Could not start PIN recovery.')
-        );
-        return;
-      }
-      setOtpPurpose('forgot_pin');
-      setOtpExpiresAt(res.otpExpiresAt || null);
-      setOtpInfoBanner(
-        t(
-          'تم توليد كود تفعيل جديد (OTP) وإرسال إشعار فوري للإدارة. اطلبه عبر واتساب أو أدخل الكود لإعادة تعيين الرقم السري (PIN) الخاص بك.',
-          'A fresh OTP was generated and an instant alert was sent to Management. Request it via WhatsApp or enter it below to reset your PIN.'
-        )
-      );
-      onSetPendingOtpPhone(targetPhone);
-      setOtpInput('');
-      setOtpError('');
-      setAuthStage('otp_verify');
-    } finally {
-      setIsLoggingInWithPin(false);
-    }
-  };
-
-  const handleIssueFreshOtpCode = async () => {
-    const targetPhone = pendingOtpPhone || trustedPhone || normalizePhone(loginPhone);
-    if (!targetPhone) return;
-    setOtpError('');
-    setIsInitiatingOtp(true);
-    try {
-      if (otpPurpose === 'forgot_pin') {
-        const res = await requestAccountSecurityOtpCloud(targetPhone, { forceNew: true });
-        if (res.ok) {
-          setOtpExpiresAt(res.otpExpiresAt || null);
-          setOtpInput('');
-          setOtpInfoBanner(
-            t(
-              'تم إصدار كود تفعيل جديد (6 أرقام) صالح لمدة 24 ساعة. اطلبه عبر واتساب الآن.',
-              'A new 6-digit OTP valid for 24 hours has been issued. Request it via WhatsApp now.'
-            )
-          );
-        }
-      } else {
-        const res = await initiateTravelerOtpLoginCloud('', '', targetPhone, { forceNew: true });
-        if (res.ok) {
-          setOtpExpiresAt(res.otpExpiresAt || null);
-          setOtpInput('');
-          setOtpInfoBanner(
-            t(
-              'تم إصدار كود تفعيل جديد (6 أرقام) صالح لمدة 24 ساعة. اطلبه عبر واتساب الآن.',
-              'A new 6-digit OTP valid for 24 hours has been issued. Request it via WhatsApp now.'
-            )
-          );
-        }
-      }
-    } finally {
-      setIsInitiatingOtp(false);
-    }
-  };
-
-  const otpDigits = Array.from({ length: 6 }, (_, i) => {
-    const clean = normalizeArabicDigits(otpInput).replace(/\D/g, '');
-    return clean[i] || '';
-  });
-
-  const handleOtpBoxChange = (index: number, rawValue: string) => {
-    setOtpError('');
-    const digits = normalizeArabicDigits(rawValue).replace(/\D/g, '');
-
-    if (!digits) {
-      const next = [...otpDigits];
-      next[index] = '';
-      setOtpInput(next.join(''));
-      return;
-    }
-
-    if (digits.length > 1) {
-      const pasted = digits.slice(0, 6);
-      setOtpInput(pasted);
-      const focusIdx = Math.min(5, pasted.length - 1);
-      otpBoxRefs.current[focusIdx]?.focus();
-      return;
-    }
-
-    const next = [...otpDigits];
-    next[index] = digits;
-    setOtpInput(next.join(''));
-    if (index < 5) {
-      otpBoxRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpBoxKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace') {
-      if (!otpDigits[index] && index > 0) {
-        e.preventDefault();
-        const next = [...otpDigits];
-        next[index - 1] = '';
-        setOtpInput(next.join(''));
-        otpBoxRefs.current[index - 1]?.focus();
-      }
-    } else if (e.key === 'ArrowLeft' && index > 0) {
-      e.preventDefault();
-      otpBoxRefs.current[index - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && index < 5) {
-      e.preventDefault();
-      otpBoxRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    setOtpError('');
-    const raw = e.clipboardData.getData('text') || '';
-    const digits = normalizeArabicDigits(raw).replace(/\D/g, '').slice(0, 6);
-    if (!digits) return;
-    setOtpInput(digits);
-    const focusIdx = Math.min(5, digits.length - 1);
-    otpBoxRefs.current[focusIdx]?.focus();
-  };
-
-  // Step 2: Submit 6-digit OTP -> Routes directly to PIN Setup (if missing/forgot) OR immediate 12h session
-  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetPhone = pendingOtpPhone || trustedPhone;
-    if (!targetPhone) return;
-    setOtpError('');
-
-    const cleanOtp = normalizeArabicDigits(otpInput).replace(/\D/g, '');
-    if (cleanOtp.length !== 6) {
-      setOtpError(
-        t('يرجى إدخال كود الدخول المكون من 6 أرقام.', 'Please enter the 6-digit login code.')
-      );
-      return;
-    }
-
-    setIsVerifyingOtp(true);
-    try {
-      const res = await verifyLoginOtpCloud(targetPhone, cleanOtp, lang);
-      if (!res.ok) {
-        setOtpError(res.error || t('كود الدخول غير صحيح.', 'Invalid login code.'));
-        return;
-      }
-
-      const verifiedPhone = res.profile?.phone || targetPhone;
-      setTrustedPhone(verifiedPhone);
-      setSavedClientPhone(verifiedPhone);
-      if (res.profile?.name) setDetectedClientName(res.profile.name);
-      setOtpInput('');
-
-      if (res.needsPinSetup || otpPurpose === 'forgot_pin') {
-        const flow: PendingPostAuthFlow = {
-          phone: verifiedPhone,
-          stage: 'pin_setup',
-          isPinReset: otpPurpose === 'forgot_pin',
-        };
-        onSetPendingPostAuthFlow?.(flow);
-        setNewPinInput('');
-        setConfirmPinInput('');
-        setPinSetupError('');
-        setAuthStage('pin_setup');
-        return;
-      }
-
-      // Already has PIN -> save phone permanently in localStorage & unlock 12-hour session immediately
-      startTravelerSession(verifiedPhone, 'trusted', {
-        persistInLocalStorage: true,
-        cloudRegistered: true,
-      });
-      onSetPendingOtpPhone(null);
-      onSetPendingPostAuthFlow?.(null);
-      onClearSessionExpiredAlert?.();
-      setAuthStage('phone_entry');
-      onChangeSubTab('account');
-    } finally {
-      setIsVerifyingOtp(false);
-    }
-  };
-
-  // Step 3: Save New / Reset 6-Digit Personal PIN -> Save phone permanently & open 12h session immediately
-  const handleSaveNewPinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetPhone = pendingPostAuthFlow?.phone || pendingOtpPhone || trustedPhone;
-    if (!targetPhone) return;
-    setPinSetupError('');
-
-    const cleanNew = normalizeArabicDigits(newPinInput).replace(/\D/g, '');
-    const cleanConfirm = normalizeArabicDigits(confirmPinInput).replace(/\D/g, '');
-
-    if (cleanNew.length !== 6) {
-      setPinSetupError(
-        t(
-          'يجب أن يتكون الرقم السري (PIN) من 6 أرقام بالضبط.',
-          'Your personal PIN must be exactly 6 digits.'
-        )
-      );
-      return;
-    }
-
-    if (cleanNew !== cleanConfirm) {
-      setPinSetupError(
-        t(
-          'رمزا الـ PIN غير متطابقين. يرجى التأكد وإدخال نفس الـ 6 أرقام.',
-          'The two PIN entries do not match. Please enter the same 6 digits.'
-        )
-      );
-      return;
-    }
-
-    setIsSavingPin(true);
-    try {
-      const updated = await completePinSetupSessionCloud(targetPhone, cleanNew);
-      if (!updated) {
-        setPinSetupError(
-          t('تعذر حفظ الرقم السري. يرجى المحاولة مرة أخرى.', 'Could not save PIN. Please try again.')
-        );
-        return;
-      }
-
-      setNewPinInput('');
-      setConfirmPinInput('');
-      setOtpPurpose('first_login');
-      onSetPendingOtpPhone(null);
-      onSetPendingPostAuthFlow?.(null);
-      onClearSessionExpiredAlert?.();
-      setAuthStage('phone_entry');
-      onChangeSubTab('account');
-    } finally {
-      setIsSavingPin(false);
-    }
-  };
 
   // Client Header Notification Bell Modal Handlers
   const handleEnableClientBellPush = async () => {
@@ -1493,53 +682,14 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
     }
   };
 
-  const handleStartChangePinOtp = async () => {
+  const handleStartChangePinDirect = () => {
     if (!activeTraveler) return;
     setChangePinError('');
     setSecurityFeedback(null);
-    setIsProcessingChangePin(true);
-    try {
-      const res = await requestAccountSecurityOtpCloud(activeTraveler.phone);
-      if (!res.ok) {
-        setSecurityFeedback({
-          type: 'error',
-          text: res.error || t('تعذر بدء التحقق لتغيير رمز الـ PIN.', 'Failed to initiate PIN change OTP.'),
-        });
-        return;
-      }
-      setChangePinOtpInput('');
-      setChangePinNewInput('');
-      setChangePinConfirmInput('');
-      setChangePinStep('otp');
-    } finally {
-      setIsProcessingChangePin(false);
-    }
-  };
-
-  const handleVerifyChangePinOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeTraveler) return;
-    setChangePinError('');
-    const cleanOtp = normalizeArabicDigits(changePinOtpInput).replace(/\D/g, '');
-    if (cleanOtp.length !== 6) {
-      setChangePinError(
-        t('يرجى إدخال كود التحقق المكون من 6 أرقام.', 'Please enter the 6-digit verification code.')
-      );
-      return;
-    }
-
-    setIsProcessingChangePin(true);
-    try {
-      const res = await verifyAccountSecurityOtpCloud(activeTraveler.phone, cleanOtp, lang);
-      if (!res.ok) {
-        setChangePinError(res.error || t('كود التحقق غير صحيح.', 'Invalid verification code.'));
-        return;
-      }
-      setChangePinOtpInput('');
-      setChangePinStep('new_pin');
-    } finally {
-      setIsProcessingChangePin(false);
-    }
+    setChangePinOtpInput('');
+    setChangePinNewInput('');
+    setChangePinConfirmInput('');
+    setChangePinStep('new_pin');
   };
 
   const handleSubmitNewAccountPin = async (e: React.FormEvent) => {
@@ -1547,39 +697,60 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
     if (!activeTraveler) return;
     setChangePinError('');
 
-    const cleanNew = normalizeArabicDigits(changePinNewInput).replace(/\D/g, '');
-    const cleanConfirm = normalizeArabicDigits(changePinConfirmInput).replace(/\D/g, '');
+    const cleanCurrent = normalizeNumericPin(changePinOtpInput);
+    const cleanNew = normalizeNumericPin(changePinNewInput);
+    const cleanConfirm = normalizeNumericPin(changePinConfirmInput);
+    const hasExistingPin = Boolean(activeTraveler.pinHash);
 
-    if (cleanNew.length !== 6) {
+    if (hasExistingPin && !isValidNumericPin(cleanCurrent)) {
       setChangePinError(
-        t('يجب أن يتكون رمز الـ PIN من 6 أرقام بالضبط.', 'PIN must be exactly 6 digits.')
+        t(
+          'يرجى إدخال الرقم السري الحالي (4 إلى 8 أرقام).',
+          'Please enter your current numeric PIN (4-8 digits).'
+        )
+      );
+      return;
+    }
+
+    if (!isValidNumericPin(cleanNew)) {
+      setChangePinError(
+        t(
+          'يجب أن يتكون الرقم السري الجديد من 4 إلى 8 أرقام فقط.',
+          'New numeric PIN must be 4 to 8 digits.'
+        )
       );
       return;
     }
     if (cleanNew !== cleanConfirm) {
       setChangePinError(
-        t('رمزا الـ PIN غير متطابقين.', 'The two PINs do not match.')
+        t('رقما الـ PIN الجديد غير متطابقين.', 'The two new PINs do not match.')
       );
       return;
     }
 
     setIsProcessingChangePin(true);
     try {
-      const updated = await setClientPinCloud(activeTraveler.phone, cleanNew);
-      if (!updated) {
+      const res = await changeClientPinDirectCloud({
+        rawPhone: activeTraveler.phone,
+        currentPin: hasExistingPin ? cleanCurrent : undefined,
+        newPin: cleanNew,
+        skipCurrentPinCheck: !hasExistingPin,
+      });
+      if (!res.ok) {
         setChangePinError(
-          t('تعذر تحديث رمز الـ PIN حالياً.', 'Failed to update PIN.')
+          res.error || t('تعذر تحديث رمز الـ PIN حالياً.', 'Failed to update PIN.')
         );
         return;
       }
       setChangePinStep('idle');
+      setChangePinOtpInput('');
       setChangePinNewInput('');
       setChangePinConfirmInput('');
       setSecurityFeedback({
         type: 'success',
         text: t(
-          'تم تحديث رمز الدخول السريع (PIN) بنجاح ومزامنته مع حسابك.',
-          'Your 6-digit Quick Login PIN has been updated and synced to your account.'
+          'تم تحديث الرقم السري (PIN) بنجاح ومزامنته مع حسابك.',
+          'Your numeric PIN has been updated and synced to your account.'
         ),
       });
     } finally {
@@ -1591,17 +762,7 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
     logoutTravelerSession('manual');
     onSetPendingOtpPhone(null);
     onSetPendingPostAuthFlow?.(null);
-    setAuthStage('phone_entry');
-    setTrustedPhone('');
-    setDetectedClientName('');
-    setDetectedAccountType('individual');
-    setDetectedCompanyName('');
-    setPinLoginInput('');
     onResetDraft();
-    setOtpInput('');
-    setAuthError('');
-    setOtpError('');
-    setPinLoginError('');
     setSaveFeedback(null);
     setPassportExtractFeedback(null);
     onGoHome?.();
@@ -2228,7 +1389,6 @@ Please advise on the next steps for my application.`
       const activeOrdersList = adminTravelers.filter(
         (tr) => hasClientActiveOrder(tr) && !isClientOrderCompleted(tr)
       );
-      const pendingOtpCount = adminTravelers.filter((tr) => !isClientAccountVerified(tr)).length;
 
       return (
         <div className="min-h-[75vh] bg-[#FAF9F6] pb-24 md:pb-16 pt-6 px-3 sm:px-4" dir={dir}>
@@ -2319,18 +1479,18 @@ Please advise on the next steps for my application.`
 
                   <button
                     type="button"
-                    onClick={() => onOpenAdminDashboardTab?.('messages_otp')}
+                    onClick={() => onOpenAdminDashboardTab?.('individuals')}
                     className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 hover:border-[#C6A052] text-start transition cursor-pointer flex items-center justify-between gap-2"
                   >
                     <div>
                       <span className="text-[11px] font-bold text-slate-500 block">
-                        {t('إشعارات وتفعيلات OTP', 'OTP & Pending Alerts')}
+                        {t('العملاء المسجلين', 'Registered Clients')}
                       </span>
                       <strong className="text-lg font-black text-[#0F2438] tabular-nums">
-                        {pendingOtpCount}
+                        {adminTravelers.length}
                       </strong>
                     </div>
-                    <Bell className="w-5 h-5 text-amber-600 shrink-0" />
+                    <Users className="w-5 h-5 text-emerald-600 shrink-0" />
                   </button>
                 </div>
 
@@ -2425,686 +1585,21 @@ Please advise on the next steps for my application.`
       );
     }
 
-    const activeAuthPhone = pendingPostAuthFlow?.phone || pendingOtpPhone || trustedPhone || '';
-    const isPinResetFlow = Boolean(pendingPostAuthFlow?.isPinReset || otpPurpose === 'forgot_pin');
-
-    const resetToPhoneEntry = (clearSaved = false) => {
-      if (clearSaved) {
-        clearSavedClientPhone();
-        setTrustedPhone('');
-        setLoginPhone('');
-        setDetectedClientName('');
-        setDetectedAccountType('individual');
-        setDetectedCompanyName('');
-      }
-      onSetPendingOtpPhone(null);
-      onSetPendingPostAuthFlow?.(null);
-      setOtpInput('');
-      setOtpError('');
-      setOtpInfoBanner('');
-      setPinLoginInput('');
-      setPinLoginError('');
-      setAuthError('');
-      setNewPinInput('');
-      setConfirmPinInput('');
-      setPinSetupError('');
-      setAuthStage('phone_entry');
-    };
-
-    const headerTitle =
-      authStage === 'pin_login'
-        ? t('الدخول السريع بالرقم السري (PIN)', 'Quick 6-Digit PIN Sign In')
-        : authStage === 'otp_verify'
-        ? isPinResetFlow
-          ? t('استعادة الرقم السري (PIN) عبر واتساب', 'Recover PIN via WhatsApp')
-          : t('تفعيل الحساب لمرة واحدة (OTP)', 'One-Time Account Activation (OTP)')
-        : authStage === 'pin_setup'
-        ? isPinResetFlow
-          ? t('تعيين رقم سري (PIN) جديد', 'Set New 6-Digit PIN')
-          : t('تعيين الرقم السري الخاص بك (PIN)', 'Create Your 6-Digit Security PIN')
-        : authStage === 'register_details'
-        ? t('إنشاء ملف مسافر جديد', 'Create New Traveler Profile')
-        : t('دخول أو إنشاء ملف المسافر', 'Traveler Profile Sign In');
-
-    const headerSubtitle =
-      authStage === 'pin_login'
-        ? t(
-            'أدخل الرقم السري المكون من 6 أرقام لفتح حسابك فوراً',
-            'Enter your 6-digit PIN to unlock your account instantly'
-          )
-        : authStage === 'otp_verify'
-        ? t(
-            'التفعيل يتم لمرة واحدة فقط عبر الكود أو رابط الواتساب أو التفعيل الفوري من الإدارة',
-            'One-time verification via OTP code, WhatsApp link, or instant Admin activation'
-          )
-        : authStage === 'pin_setup'
-        ? t(
-            'يُحفظ رقم هاتفك على هذا الجهاز وستستخدم هذا الـ PIN للدخول اليومي',
-            'Your phone stays saved on this device and this PIN secures daily sign-ins'
-          )
-        : t(
-            'بوابة المسافر لمتابعة التأشيرات، رفع الجوازات، والتواصل الفوري مع الإدارة',
-            'Traveler portal for visa tracking, passport wallet, and direct chat'
-          );
-
     return (
-      <div className="min-h-[75vh] bg-[#FAF9F6] pb-24 md:pb-16 pt-6 px-3 sm:px-4" dir={dir}>
-        <div className="max-w-lg mx-auto space-y-4">
-          {sessionExpiredAlert && (
-            <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs font-bold text-red-900 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="w-4 h-4 text-red-600 shrink-0" />
-                <span>{sessionExpiredAlert}</span>
-              </div>
-              {onClearSessionExpiredAlert && (
-                <button
-                  type="button"
-                  onClick={onClearSessionExpiredAlert}
-                  className="text-red-700 hover:text-red-950 p-1 cursor-pointer"
-                  aria-label={t('إغلاق', 'Close')}
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {magicLinkFeedback && (
-            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>{magicLinkFeedback}</span>
-              </div>
-              {onClearMagicLinkFeedback && (
-                <button
-                  type="button"
-                  onClick={onClearMagicLinkFeedback}
-                  className="text-amber-800 hover:text-amber-950 p-1 cursor-pointer"
-                  aria-label={t('إغلاق', 'Close')}
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-            {/* Clean Navy/Gold Header */}
-            <div className="bg-gradient-to-l from-[#0A1926] via-[#0F2438] to-[#163B65] text-white p-5 sm:p-6 border-b-2 border-[#C6A052]">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-2xl bg-[#C6A052]/20 border border-[#C6A052]/60 text-[#E5C887] flex items-center justify-center shrink-0">
-                    {authStage === 'pin_login' || authStage === 'pin_setup' ? (
-                      <Lock className="w-5 h-5" />
-                    ) : authStage === 'otp_verify' ? (
-                      <KeyRound className="w-5 h-5" />
-                    ) : (
-                      <UserCheck className="w-5 h-5" />
-                    )}
-                  </div>
-                  <div>
-                    <h1 className="text-base sm:text-lg font-black text-white">{headerTitle}</h1>
-                    <p className="text-xs text-slate-300 mt-0.5">{headerSubtitle}</p>
-                  </div>
-                </div>
-
-                {onGoHome && (
-                  <button
-                    type="button"
-                    onClick={onGoHome}
-                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <BackArrow className="w-3.5 h-3.5" />
-                    <span>{t('الرئيسية', 'Home')}</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* STAGE 1: WHATSAPP NUMBER ENTRY */}
-            {authStage === 'phone_entry' && (
-              <form onSubmit={handleCheckPhoneContinue} className="p-5 sm:p-6 space-y-4">
-                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 text-xs text-slate-600 leading-relaxed space-y-1.5">
-                  <p>
-                    {t(
-                      'أدخل رقم الواتساب الخاص بك للدخول الفوري إلى حسابك أو لإنشاء ملف مسافر جديد بدون انتظار كود تفعيل.',
-                      'Enter your WhatsApp number to sign in or create a new profile immediately with zero waiting.'
-                    )}
-                  </p>
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#0F2438]">
-                    <Lock className="w-3.5 h-3.5 text-[#C6A052] shrink-0" />
-                    <span>
-                      {t(
-                        'يبقى رقمك محفوظاً وتُقفل الجلسة تلقائياً بعد 12 ساعة دون نشاط للأمان.',
-                        'Your phone stays saved with automatic 12-hour inactivity lock.'
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#0F2438] mb-1.5">
-                    {t('رقم الواتساب', 'WhatsApp Number')} <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    required
-                    dir="ltr"
-                    value={loginPhone}
-                    onChange={(e) => setLoginPhone(digitsOnly(e.target.value, 20))}
-                    placeholder="01012345678"
-                    autoFocus
-                    className="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm font-bold text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
-                  />
-                </div>
-
-                {authError && (
-                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
-                    {authError}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={isCheckingPhone}
-                  className="w-full min-h-[46px] py-3 px-4 bg-[#0F2438] hover:bg-[#163B65] disabled:opacity-60 text-[#E5C887] rounded-xl text-xs sm:text-sm font-black transition cursor-pointer shadow-xs flex items-center justify-center gap-2"
-                >
-                  {isCheckingPhone && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{t('متابعة', 'Continue')}</span>
-                </button>
-              </form>
-            )}
-
-            {/* STAGE 1B: NEW CLIENT NAME DETAILS BEFORE OTP */}
-            {authStage === 'register_details' && (
-              <form onSubmit={handleInitiateLogin} className="p-5 sm:p-6 space-y-4">
-                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 text-xs text-slate-600 leading-relaxed flex items-center justify-between gap-2">
-                  <div>
-                    <span className="font-bold text-[#0F2438] block">
-                      {t('حساب مسافر جديد لرقم الواتساب:', 'New Traveler Account for WhatsApp:')}
-                    </span>
-                    <span className="font-black text-[#0F2438] tabular-nums text-sm" dir="ltr">
-                      {formatPhoneForDisplay(activeAuthPhone || loginPhone)}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => resetToPhoneEntry(true)}
-                    className="text-[11px] font-bold text-[#0284C7] hover:underline cursor-pointer shrink-0"
-                  >
-                    {t('تغيير الرقم', 'Change')}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-[#0F2438] mb-1.5">
-                      {t('الاسم الأول (حسب الجواز)', 'First Name (as on passport)')}{' '}
-                      <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      autoFocus
-                      value={loginFirstName}
-                      onChange={(e) => setLoginFirstName(e.target.value)}
-                      placeholder={t('مثال: أحمد', 'e.g. Ahmed')}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm text-[#0F2438] focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-[#0F2438] mb-1.5">
-                      {t('الاسم الأخير (حسب الجواز)', 'Last Name (as on passport)')}{' '}
-                      <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={loginLastName}
-                      onChange={(e) => setLoginLastName(e.target.value)}
-                      placeholder={t('مثال: محمد علي', 'e.g. Mohamed Ali')}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm text-[#0F2438] focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
-                    />
-                  </div>
-                </div>
-
-                {authError && (
-                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
-                    {authError}
-                  </div>
-                )}
-
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <button
-                    type="submit"
-                    disabled={isInitiatingOtp}
-                    className="flex-1 min-h-[46px] py-3 px-4 bg-[#0F2438] hover:bg-[#163B65] disabled:opacity-60 text-[#E5C887] rounded-xl text-xs sm:text-sm font-black transition cursor-pointer shadow-xs flex items-center justify-center gap-2"
-                  >
-                    {isInitiatingOtp && <Loader2 className="w-4 h-4 animate-spin" />}
-                    <span>{t('إنشاء الحساب والدخول مباشرة', 'Create Account & Enter Now')}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => resetToPhoneEntry(true)}
-                    className="min-h-[46px] px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
-                  >
-                    {t('رجوع', 'Back')}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* STAGE 2A: SAVED-PHONE QUICK 6-DIGIT PIN LOGIN (12-HOUR AUTO-LOCK) */}
-            {authStage === 'pin_login' && (
-              <div className="p-5 sm:p-6 space-y-5">
-                <div
-                  className={`border rounded-2xl p-4 space-y-2 text-center ${
-                    detectedAccountType === 'b2b_partner'
-                      ? 'bg-gradient-to-br from-[#FAF6EA] to-amber-50 border-[#C6A052]'
-                      : 'bg-slate-50 border-slate-200'
-                  }`}
-                >
-                  {detectedAccountType === 'b2b_partner' ? (
-                    <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-gradient-to-r from-[#C6A052] to-[#E5C887] text-[#0A1926] text-[11px] font-black shadow-xs">
-                      <Building2 className="w-3.5 h-3.5" />
-                      <span>{t('حساب شركة شريكة (B2B Partner)', 'B2B Corporate Partner Account')}</span>
-                    </div>
-                  ) : (
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F2438] text-[#E5C887] text-[11px] font-black">
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>{t('دخول سريع بالرقم السري (PIN)', 'Quick 6-Digit PIN Login')}</span>
-                    </div>
-                  )}
-                  {(detectedCompanyName || detectedClientName) && (
-                    <span className="text-sm sm:text-base font-black text-[#0F2438] block pt-1">
-                      {detectedAccountType === 'b2b_partner'
-                        ? t(
-                            `مرحباً بشركائنا، ${detectedCompanyName || detectedClientName}`,
-                            `Welcome Partner, ${detectedCompanyName || detectedClientName}`
-                          )
-                        : t(
-                            `مرحباً بعودتك، ${detectedClientName}`,
-                            `Welcome back, ${detectedClientName}`
-                          )}
-                    </span>
-                  )}
-                  <span className="text-sm font-black text-[#0F2438] tabular-nums block" dir="ltr">
-                    {formatPhoneForDisplay(activeAuthPhone)}
-                  </span>
-                </div>
-
-                <form onSubmit={handlePinLoginSubmit} className="space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="block text-xs font-bold text-[#0F2438]">
-                      {t('أدخل الرقم السري (PIN - 6 أرقام)', 'Enter Your 6-Digit Security PIN')}
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowPinLogin((v) => !v)}
-                      className="text-[11px] font-bold text-[#0284C7] hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      {showPinLogin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      <span>{showPinLogin ? t('إخفاء', 'Hide') : t('إظهار', 'Show')}</span>
-                    </button>
-                  </div>
-
-                  <div dir="ltr" className="grid grid-cols-6 gap-2 sm:gap-2.5 max-w-sm mx-auto">
-                    {pinLoginDigits.map((digit, idx) => (
-                      <input
-                        key={idx}
-                        ref={(el) => {
-                          pinBoxRefs.current[idx] = el;
-                        }}
-                        type="tel"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        maxLength={6}
-                        value={digit}
-                        onChange={(e) => handlePinBoxChange(idx, e.target.value)}
-                        onKeyDown={(e) => handlePinBoxKeyDown(idx, e)}
-                        onPaste={handlePinBoxPaste}
-                        onFocus={(e) => e.target.select()}
-                        autoFocus={idx === 0}
-                        aria-label={t(`الخانة ${idx + 1} من رمز PIN`, `PIN digit ${idx + 1}`)}
-                        className={`w-full h-12 sm:h-13 rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white text-center text-lg sm:text-xl font-black text-[#0F2438] tabular-nums focus:outline-none focus:border-[#C6A052] focus:ring-2 focus:ring-[#C6A052]/30 transition ${
-                          showPinLogin ? '' : '[-webkit-text-security:disc]'
-                        }`}
-                      />
-                    ))}
-                  </div>
-
-                  {pinLoginError && (
-                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
-                      {pinLoginError}
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={isLoggingInWithPin}
-                    className="w-full min-h-[46px] py-2.5 px-4 bg-[#0F2438] hover:bg-[#163B65] disabled:opacity-60 text-[#E5C887] rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition cursor-pointer"
-                  >
-                    {isLoggingInWithPin && <Loader2 className="w-4 h-4 animate-spin" />}
-                    <Lock className="w-4 h-4" />
-                    <span>{t('دخول سريع بالرقم السري (PIN)', 'Unlock Account with PIN')}</span>
-                  </button>
-
-                  <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      disabled={isLoggingInWithPin}
-                      onClick={() => void handleSwitchPinLoginToForgotOtp()}
-                      className="text-xs font-black text-[#0284C7] hover:underline flex items-center gap-1.5 cursor-pointer py-1"
-                    >
-                      <KeyRound className="w-3.5 h-3.5" />
-                      <span>
-                        {t(
-                          'نسيت الرقم السري (PIN)؟',
-                          'Forgot your PIN?'
-                        )}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => resetToPhoneEntry(true)}
-                      className="text-xs font-bold text-slate-600 hover:text-[#0F2438] cursor-pointer py-1"
-                    >
-                      {t('تغيير رقم الهاتف / حساب آخر', 'Switch Phone Number')}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            {/* STAGE 2B: WHATSAPP OTP VERIFICATION (ONE-TIME ACTIVATION OR FORGOT PIN) */}
-            {authStage === 'otp_verify' && (() => {
-              const remMs = otpRemainingMs;
-              const isExpired = remMs !== null && remMs <= 0;
-              const totalSec = remMs !== null ? Math.floor(remMs / 1000) : 24 * 3600;
-              const remHours = Math.floor(totalSec / 3600);
-              const remMins = Math.floor((totalSec % 3600) / 60);
-              const remSecs = totalSec % 60;
-              const formattedCountdown = `${String(remHours).padStart(2, '0')}:${String(remMins).padStart(2, '0')}:${String(remSecs).padStart(2, '0')}`;
-
-              return (
-                <div className="p-5 sm:p-6 space-y-5">
-                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2 text-center">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F2438] text-[#E5C887] text-[11px] font-black">
-                      <KeyRound className="w-3.5 h-3.5" />
-                      <span>
-                        {otpPurpose === 'forgot_pin'
-                          ? t('استعادة الرقم السري (PIN) عبر OTP', 'PIN Recovery via WhatsApp OTP')
-                          : t('تفعيل الحساب لمرة واحدة (OTP)', 'One-Time Account Activation (OTP)')}
-                      </span>
-                    </div>
-                    <span className="text-base font-black text-[#0F2438] tabular-nums block pt-1" dir="ltr">
-                      {formatPhoneForDisplay(activeAuthPhone)}
-                    </span>
-                    <p className="text-[11px] text-slate-600 leading-relaxed">
-                      {t(
-                        'يمكنك التفعيل بإدخال الكود الرقمي (6 أرقام 0-9) أدناه، أو عبر رابط التفعيل المباشر في الواتساب، أو انتظار التفعيل الفوري من الإدارة.',
-                        'Activate using the 6 numeric digits (0-9) below, via WhatsApp activation link, or instant Admin activation.'
-                      )}
-                    </p>
-                  </div>
-
-                  {/* 24-Hour OTP Validity Live Countdown Banner */}
-                  <div
-                    className={`rounded-2xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-                      isExpired
-                        ? 'bg-red-50 border-red-200 text-red-900'
-                        : 'bg-sky-50 border-sky-200 text-[#0F2438]'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <Clock
-                        className={`w-4.5 h-4.5 shrink-0 mt-0.5 ${
-                          isExpired ? 'text-red-600' : 'text-[#0284C7]'
-                        }`}
-                      />
-                      <div className="text-xs leading-snug">
-                        <span className="font-black block">
-                          {isExpired
-                            ? t('انتهت صلاحية كود التفعيل (24 ساعة)', 'OTP Code Validity Expired (24 Hours)')
-                            : t('صلاحية الكود المحفوظ (24 ساعة)', '24-Hour OTP Validity Active')}
-                        </span>
-                        <span className="text-[11px] text-slate-600 block mt-0.5">
-                          {isExpired
-                            ? t(
-                                'اضغط على "إصدار كود جديد" بالأسفل لإرسال كود جديد صالح 24 ساعة.',
-                                'Tap "Issue New Code" below to generate a fresh 24-hour OTP.'
-                              )
-                            : t(
-                                'يبقى طلبك محفوظاً خلال الـ 24 ساعة حتى عند إغلاق الصفحة والعودة برقمك.',
-                                'Stays active for 24h even if you close and revisit with your phone.'
-                              )}
-                        </span>
-                      </div>
-                    </div>
-
-                    {!isExpired && (
-                      <div
-                        className="px-3 py-1.5 rounded-xl bg-white border border-sky-300 text-xs sm:text-sm font-black text-[#0F2438] tabular-nums shrink-0 text-center"
-                        dir="ltr"
-                      >
-                        {formattedCountdown}
-                      </div>
-                    )}
-                  </div>
-
-                  {otpInfoBanner && (
-                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900">
-                      {otpInfoBanner}
-                    </div>
-                  )}
-
-                  <div className="space-y-2.5">
-                    <a
-                      href={buildClientOtpWhatsAppUrl(activeAuthPhone, lang)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full min-h-[48px] py-3 px-4 bg-[#25D366] hover:bg-[#128C7E] text-white rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
-                    >
-                      <WhatsAppIcon className="w-4.5 h-4.5 shrink-0" variant="white" />
-                      <span>
-                        {t(
-                          'طلب كود تفعيل (OTP) عبر الواتساب (201128440008)',
-                          'Request Activation Code (OTP) via WhatsApp (201128440008)'
-                        )}
-                      </span>
-                    </a>
-
-                    <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 text-emerald-950">
-                      <div className="flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-emerald-700 shrink-0" />
-                        <span className="text-[11px] sm:text-xs font-bold leading-snug">
-                          {t(
-                            'الرد بالكود يتم آلياً عبر واتساب أو تفعيله من الإدارة مباشرة',
-                            'Code sent via WhatsApp or activated live by Admin'
-                          )}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={isInitiatingOtp}
-                        onClick={() => void handleIssueFreshOtpCode()}
-                        className="text-[11px] font-black text-[#0284C7] hover:underline shrink-0 cursor-pointer disabled:opacity-50"
-                      >
-                        {isInitiatingOtp
-                          ? t('جاري الإصدار...', 'Issuing...')
-                          : t('إصدار كود جديد', 'Issue New Code')}
-                      </button>
-                    </div>
-                  </div>
-
-                  <form onSubmit={handleVerifyOtpSubmit} className="space-y-3.5 pt-3 border-t border-slate-200">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="block text-xs font-bold text-[#0F2438]">
-                        {t('أدخل كود التفعيل (6 أرقام فقط 0-9)', 'Enter Activation Code (6 Digits 0-9)')}
-                      </label>
-                      <span className="text-[11px] font-semibold text-slate-500">
-                        {t('يدعم اللصق السريع', 'Quick paste supported')}
-                      </span>
-                    </div>
-
-                    <div dir="ltr" className="grid grid-cols-6 gap-2 sm:gap-2.5 max-w-sm mx-auto">
-                      {otpDigits.map((digit, idx) => (
-                        <input
-                          key={idx}
-                          ref={(el) => {
-                            otpBoxRefs.current[idx] = el;
-                          }}
-                          type="tel"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          autoComplete={idx === 0 ? 'one-time-code' : 'off'}
-                          maxLength={6}
-                          value={digit}
-                          onChange={(e) => handleOtpBoxChange(idx, e.target.value)}
-                          onKeyDown={(e) => handleOtpBoxKeyDown(idx, e)}
-                          onPaste={handleOtpPaste}
-                          onFocus={(e) => e.target.select()}
-                          autoFocus={idx === 0}
-                          aria-label={t(`الخانة ${idx + 1} من كود التفعيل`, `OTP digit ${idx + 1}`)}
-                          className="w-full h-12 sm:h-13 rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white text-center text-lg sm:text-xl font-black text-[#0F2438] tabular-nums focus:outline-none focus:border-[#C6A052] focus:ring-2 focus:ring-[#C6A052]/30 transition"
-                        />
-                      ))}
-                    </div>
-
-                    {otpError && (
-                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
-                        {otpError}
-                      </div>
-                    )}
-
-                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                      <button
-                        type="submit"
-                        disabled={isVerifyingOtp}
-                        className="flex-1 min-h-[46px] py-2.5 px-4 bg-[#0F2438] hover:bg-[#163B65] disabled:opacity-60 text-[#E5C887] rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition cursor-pointer"
-                      >
-                        {isVerifyingOtp && <Loader2 className="w-4 h-4 animate-spin" />}
-                        <span>{t('تحقق ومتابعة', 'Verify & Continue')}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => resetToPhoneEntry(true)}
-                        className="min-h-[46px] px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
-                      >
-                        {t('تغيير الرقم', 'Change Number')}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              );
-            })()}
-
-            {/* STAGE 3: CREATE OR RESET 6-DIGIT PERSONAL PIN */}
-            {authStage === 'pin_setup' && (
-              <form onSubmit={handleSaveNewPinSubmit} className="p-5 sm:p-6 space-y-4">
-                <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 text-xs text-emerald-950 leading-relaxed flex items-start gap-2.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-black block">
-                      {isPinResetFlow
-                        ? t('تم التحقق من رقمك! أدخل الرقم السري (PIN) الجديد', 'Verified! Create a New 6-Digit PIN')
-                        : t('تم تفعيل حسابك بنجاح! عيّن الرقم السري الخاص بك (PIN)', 'Activated! Set Your Personal 6-Digit PIN')}
-                    </span>
-                    <span className="text-[11px] text-emerald-800 block mt-0.5">
-                      {t(
-                        'يُحفظ رقم هاتفك على هذا الجهاز وستستخدم هذا الـ PIN للدخول السريع بعد القفل التلقائي كل 12 ساعة.',
-                        'Your phone number stays saved and you will use this 6-digit PIN for quick unlocks after each 12-hour inactivity lock.'
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setShowSetupPins((v) => !v)}
-                    className="text-[11px] font-bold text-[#0284C7] hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    {showSetupPins ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    <span>{showSetupPins ? t('إخفاء الأرقام', 'Hide digits') : t('إظهار الأرقام', 'Show digits')}</span>
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-bold text-[#0F2438] mb-1.5">
-                      {t('الرقم السري (PIN - 6 أرقام فقط)', 'Personal PIN (6 digits)')}{' '}
-                      <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={6}
-                      required
-                      dir="ltr"
-                      autoFocus
-                      value={newPinInput}
-                      onChange={(e) =>
-                        setNewPinInput(normalizeArabicDigits(e.target.value).replace(/\D/g, '').slice(0, 6))
-                      }
-                      placeholder="••••••"
-                      className={`w-full px-4 py-3 rounded-xl border border-slate-300 text-center text-lg font-black tracking-[0.4em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7] ${
-                        showSetupPins ? '' : '[-webkit-text-security:disc]'
-                      }`}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-[#0F2438] mb-1.5">
-                      {t('تأكيد الرقم السري (6 أرقام)', 'Confirm 6-Digit PIN')}{' '}
-                      <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={6}
-                      required
-                      dir="ltr"
-                      value={confirmPinInput}
-                      onChange={(e) =>
-                        setConfirmPinInput(normalizeArabicDigits(e.target.value).replace(/\D/g, '').slice(0, 6))
-                      }
-                      placeholder="••••••"
-                      className={`w-full px-4 py-3 rounded-xl border border-slate-300 text-center text-lg font-black tracking-[0.4em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7] ${
-                        showSetupPins ? '' : '[-webkit-text-security:disc]'
-                      }`}
-                    />
-                  </div>
-                </div>
-
-                {pinSetupError && (
-                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
-                    {pinSetupError}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={isSavingPin}
-                  className="w-full min-h-[46px] py-3 px-4 bg-[#0F2438] hover:bg-[#163B65] disabled:opacity-60 text-[#E5C887] rounded-xl text-xs sm:text-sm font-black transition cursor-pointer shadow-xs flex items-center justify-center gap-2"
-                >
-                  {isSavingPin && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <Lock className="w-4 h-4" />
-                  <span>{t('حفظ الرقم السري والدخول للحساب', 'Save PIN & Enter Account')}</span>
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      </div>
+      <DualAuthCard
+        dir={dir}
+        sessionExpiredAlert={sessionExpiredAlert}
+        onClearSessionExpiredAlert={onClearSessionExpiredAlert}
+        magicLinkFeedback={magicLinkFeedback}
+        onClearMagicLinkFeedback={onClearMagicLinkFeedback}
+        onGoHome={onGoHome}
+        BackArrow={BackArrow}
+        onAuthenticated={() => {
+          onSetPendingOtpPhone(null);
+          onSetPendingPostAuthFlow?.(null);
+          onChangeSubTab('account');
+        }}
+      />
     );
   }
 
@@ -3941,15 +2436,17 @@ Please advise on the next steps for my application.`
                     <span>{t('حساب شركة شريكة (B2B)', 'B2B Partner')}</span>
                   </span>
                 )}
-                {isClientAccountVerified(activeTraveler) ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-[11px] font-bold text-emerald-300">
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('✅ حساب موثق', '✅ Verified')}</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-300/60 text-[11px] font-bold text-amber-200">
-                    <Clock className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('⏳ حساب غير موثق بعد', '⏳ Not Verified Yet')}</span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-[11px] font-bold text-emerald-300">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('✅ حساب مفعّل ونشط', '✅ Active Account')}</span>
+                </span>
+                {activeTraveler.email && (
+                  <span
+                    dir="ltr"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-300/50 text-[11px] font-bold text-sky-200"
+                  >
+                    <Mail className="w-3 h-3 shrink-0" />
+                    <span className="truncate max-w-[180px]">{activeTraveler.email}</span>
                   </span>
                 )}
                 {draft.isDirty && (
@@ -4219,114 +2716,40 @@ Please advise on the next steps for my application.`
           );
         })()}
 
-        {/* SUB-TAB 1: CALM ACCOUNT VERIFICATION STATUS + OPTIONAL CODE ENTRY */}
+        {/* SUB-TAB 1: ACTIVE ACCOUNT STATUS (NO OTP GATES) */}
         {subTab === 'account' && (
-          <div
-            className={`rounded-2xl border p-4 sm:p-5 shadow-xs space-y-3 ${
-              isClientAccountVerified(activeTraveler)
-                ? 'bg-emerald-50/70 border-emerald-200'
-                : 'bg-amber-50/60 border-amber-200'
-            }`}
-          >
+          <div className="rounded-2xl border p-4 sm:p-5 shadow-xs bg-emerald-50/70 border-emerald-200">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                    isClientAccountVerified(activeTraveler)
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-amber-100 text-amber-800 border border-amber-300'
-                  }`}
-                >
-                  {isClientAccountVerified(activeTraveler) ? (
-                    <ShieldCheck className="w-5 h-5" />
-                  ) : (
-                    <Clock className="w-5 h-5" />
-                  )}
+                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs sm:text-sm font-black text-[#0F2438]">
-                      {t('حالة توثيق الحساب:', 'Account Verification Status:')}
+                      {t('حالة الحساب:', 'Account Status:')}
                     </span>
-                    {isClientAccountVerified(activeTraveler) ? (
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-black">
-                        {t('✅ حساب موثق', '✅ Verified Account')}
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-black">
-                        {t('⏳ حساب غير موثق بعد', '⏳ Not Verified Yet')}
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-black">
+                      {t('✅ حساب مفعّل ونشط', '✅ Active Account')}
+                    </span>
+                    {activeTraveler.email && (
+                      <span
+                        dir="ltr"
+                        className="px-2.5 py-0.5 rounded-full bg-sky-100 border border-sky-200 text-[#0F2438] text-[10.5px] font-mono font-bold"
+                      >
+                        {activeTraveler.email}
                       </span>
                     )}
                   </div>
                   <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
-                    {isClientAccountVerified(activeTraveler)
-                      ? t(
-                          'حسابك موثق ومعتمد لدى إدارة مسارك للإنجاز السياحي.',
-                          'Your account is verified by Masarik Tourism management.'
-                        )
-                      : t(
-                          'يمكنك تصفح البرامج وإرسال الطلبات والرسائل بشكل طبيعي. وإذا أرسل لك المدير كود توثيق (4 أرقام) يمكنك إدخاله هنا اختيارياً:',
-                          'You can browse services, send messages, and submit requests normally. If management sends you a 4-digit code later, you can optionally enter it below:'
-                        )}
+                    {t(
+                      'حسابك مفعّل بالكامل — يمكنك رفع المستندات والجوازات وإرسال طلبات التأشيرات والتواصل مع الإدارة مباشرة بدون أي أكواد OTP.',
+                      'Your account is fully active — upload documents, submit visa requests, and chat with our team directly with no OTP codes.'
+                    )}
                   </p>
                 </div>
               </div>
             </div>
-
-            {!isClientAccountVerified(activeTraveler) && (
-              <form
-                onSubmit={handleOptionalCodeVerify}
-                className="pt-2 border-t border-amber-200/70 space-y-2.5"
-              >
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={6}
-                    dir="ltr"
-                    value={optionalVerifyCode}
-                    onChange={(e) => {
-                      setOptionalVerifyFeedback(null);
-                      setOptionalVerifyCode(
-                        normalizeArabicDigits(e.target.value).replace(/\D/g, '').slice(0, 6)
-                      );
-                    }}
-                    placeholder={t('أدخل كود التوثيق (اختياري - 4 أرقام)', 'Optional 4-digit verification code')}
-                    className="flex-1 px-3.5 py-2.5 rounded-xl border border-amber-300 bg-white text-center sm:text-start text-xs sm:text-sm font-black tracking-widest text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#C6A052]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isVerifyingOptionalCode || optionalVerifyCode.length < 4}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0F2438] hover:bg-[#163B65] disabled:opacity-50 text-[#E5C887] text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0"
-                  >
-                    {isVerifyingOptionalCode ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <KeyRound className="w-4 h-4" />
-                    )}
-                    <span>{t('تأكيد كود التوثيق', 'Verify Code')}</span>
-                  </button>
-                </div>
-
-                {optionalVerifyFeedback && (
-                  <div
-                    className={`p-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 ${
-                      optionalVerifyFeedback.type === 'success'
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                        : 'bg-red-50 border-red-200 text-red-800'
-                    }`}
-                  >
-                    {optionalVerifyFeedback.type === 'success' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    ) : (
-                      <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                    )}
-                    <span>{optionalVerifyFeedback.text}</span>
-                  </div>
-                )}
-              </form>
-            )}
           </div>
         )}
 
@@ -5454,97 +3877,25 @@ Please advise on the next steps for my application.`
                 <button
                   type="button"
                   disabled={isProcessingChangePin}
-                  onClick={() => void handleStartChangePinOtp()}
+                  onClick={handleStartChangePinDirect}
                   className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-xl bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
                 >
-                  {isProcessingChangePin ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <KeyRound className="w-4 h-4" />
-                  )}
-                  <span>{t('تغيير الرقم السري (PIN - 6 أرقام)', 'Change 6-Digit PIN')}</span>
+                  <KeyRound className="w-4 h-4" />
+                  <span>
+                    {activeTraveler.pinHash
+                      ? t('تغيير الرقم السري (PIN - أرقام فقط)', 'Change Numeric PIN')
+                      : t('تعيين رقم سري (PIN - أرقام فقط)', 'Set Numeric PIN')}
+                  </span>
                 </button>
-              )}
-
-              {changePinStep === 'otp' && (
-                <form onSubmit={handleVerifyChangePinOtp} className="space-y-3 pt-1">
-                  <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
-                    <p className="text-[11px] text-slate-600 leading-relaxed">
-                      {t(
-                        'لحماية حسابك، يرجى التحقق عبر كود الواتساب أولاً قبل تعيين رقم سري (PIN) جديد.',
-                        'For security, please verify via WhatsApp OTP before changing your PIN.'
-                      )}
-                    </p>
-                    <a
-                      href={buildClientOtpWhatsAppUrl(activeTraveler.phone, lang)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-[#25D366] hover:bg-[#128C7E] text-white text-[11px] font-black flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <WhatsAppIcon className="w-4 h-4 shrink-0" variant="white" />
-                      <span>
-                        {t(
-                          'طلب كود تفعيل (OTP) عبر الواتساب (201128440008)',
-                          'Request Activation Code (OTP) via WhatsApp (201128440008)'
-                        )}
-                      </span>
-                    </a>
-                    <p className="text-[10.5px] font-bold text-emerald-800 text-center">
-                      {t('الرد بالكود يتم آلياً عبر واتساب خلال ثوانٍ', 'Code sent automatically via WhatsApp within seconds')}
-                    </p>
-                  </div>
-
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={6}
-                    dir="ltr"
-                    required
-                    value={changePinOtpInput}
-                    onChange={(e) =>
-                      setChangePinOtpInput(
-                        normalizeArabicDigits(e.target.value).replace(/\D/g, '').slice(0, 6)
-                      )
-                    }
-                    placeholder={t('كود التفعيل (6 أرقام)', '6-digit OTP')}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center text-sm font-black tracking-[0.35em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
-                  />
-
-                  {changePinError && (
-                    <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-[11px] font-bold text-red-800">
-                      {changePinError}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="submit"
-                      disabled={isProcessingChangePin}
-                      className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-                    >
-                      {isProcessingChangePin && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      <span>{t('تحقق من الكود', 'Verify Code')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setChangePinStep('idle');
-                        setChangePinError('');
-                      }}
-                      className="min-h-[40px] px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
-                    >
-                      {t('إلغاء', 'Cancel')}
-                    </button>
-                  </div>
-                </form>
               )}
 
               {changePinStep === 'new_pin' && (
                 <form onSubmit={handleSubmitNewAccountPin} className="space-y-3 pt-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-emerald-800">
-                      {t('تم التحقق! أدخل الرقم السري (PIN) الجديد', 'Verified! Enter your new PIN')}
+                    <span className="text-[11px] font-bold text-[#0F2438]">
+                      {activeTraveler.pinHash
+                        ? t('تحديث الرقم السري مباشرة بدون كود OTP', 'Update your numeric PIN directly (no OTP)')
+                        : t('أنشئ رقماً سرياً (4-8 أرقام) لتسهيل دخولك', 'Create a 4-8 digit numeric PIN')}
                     </span>
                     <button
                       type="button"
@@ -5556,42 +3907,47 @@ Please advise on the next steps for my application.`
                     </button>
                   </div>
 
+                  {activeTraveler.pinHash && (
+                    <input
+                      type={showChangePins ? 'text' : 'password'}
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={8}
+                      dir="ltr"
+                      required
+                      value={changePinOtpInput}
+                      onChange={(e) => setChangePinOtpInput(normalizeNumericPin(e.target.value))}
+                      placeholder={t('الرقم السري الحالي', 'Current numeric PIN')}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center text-sm font-black tracking-[0.25em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+                    />
+                  )}
+
                   <input
-                    type="tel"
+                    type={showChangePins ? 'text' : 'password'}
                     inputMode="numeric"
                     pattern="[0-9]*"
-                    maxLength={6}
+                    minLength={4}
+                    maxLength={8}
                     dir="ltr"
                     required
                     value={changePinNewInput}
-                    onChange={(e) =>
-                      setChangePinNewInput(
-                        normalizeArabicDigits(e.target.value).replace(/\D/g, '').slice(0, 6)
-                      )
-                    }
-                    placeholder={t('الرقم السري الجديد (6 أرقام)', 'New 6-digit PIN')}
-                    className={`w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center text-sm font-black tracking-[0.35em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7] ${
-                      showChangePins ? '' : '[-webkit-text-security:disc]'
-                    }`}
+                    onChange={(e) => setChangePinNewInput(normalizeNumericPin(e.target.value))}
+                    placeholder={t('الرقم السري الجديد (4 إلى 8 أرقام)', 'New numeric PIN (4-8 digits)')}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center text-sm font-black tracking-[0.25em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
                   />
 
                   <input
-                    type="tel"
+                    type={showChangePins ? 'text' : 'password'}
                     inputMode="numeric"
                     pattern="[0-9]*"
-                    maxLength={6}
+                    minLength={4}
+                    maxLength={8}
                     dir="ltr"
                     required
                     value={changePinConfirmInput}
-                    onChange={(e) =>
-                      setChangePinConfirmInput(
-                        normalizeArabicDigits(e.target.value).replace(/\D/g, '').slice(0, 6)
-                      )
-                    }
-                    placeholder={t('تأكيد الرقم السري الجديد', 'Confirm new 6-digit PIN')}
-                    className={`w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center text-sm font-black tracking-[0.35em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7] ${
-                      showChangePins ? '' : '[-webkit-text-security:disc]'
-                    }`}
+                    onChange={(e) => setChangePinConfirmInput(normalizeNumericPin(e.target.value))}
+                    placeholder={t('تأكيد الرقم السري الجديد', 'Confirm new numeric PIN')}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center text-sm font-black tracking-[0.25em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
                   />
 
                   {changePinError && (
