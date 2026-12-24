@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -130,7 +131,9 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        MasarikApp.recordStep(this, "main_before_super")
         super.onCreate(savedInstanceState)
+        MasarikApp.recordStep(this, "main_after_super")
 
         try {
             val root = FrameLayout(this).apply {
@@ -206,10 +209,21 @@ class MainActivity : AppCompatActivity() {
             )
 
             setContentView(root)
-        } catch (_: Throwable) {
+            MasarikApp.recordStep(this, "main_content_set")
+        } catch (t: Throwable) {
             try {
-                setContentView(buildErrorView())
+                val report = MasarikApp.buildCrashReport(this, "MainActivity.onCreate", t)
+                MasarikApp.saveCrashReport(this, report)
+                startActivity(
+                    Intent(this, CrashActivity::class.java).apply {
+                        putExtra(CrashActivity.EXTRA_REPORT, report)
+                    }
+                )
             } catch (_: Throwable) {
+                try {
+                    setContentView(buildErrorView())
+                } catch (_: Throwable) {
+                }
             }
         }
 
@@ -298,6 +312,7 @@ class MainActivity : AppCompatActivity() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         try {
+                            MasarikApp.recordStep(this@MainActivity, "page_finished")
                             progressBar?.visibility = View.GONE
                         } catch (_: Throwable) {
                         }
@@ -315,6 +330,23 @@ class MainActivity : AppCompatActivity() {
                             }
                         } catch (_: Throwable) {
                         }
+                    }
+
+                    override fun onRenderProcessGone(
+                        view: WebView?,
+                        detail: RenderProcessGoneDetail?
+                    ): Boolean {
+                        try {
+                            val didCrash = detail?.didCrash() == true
+                            val report = "WebView RenderProcessGone: didCrash=$didCrash, priority=${detail?.rendererPriorityAtExit()}"
+                            MasarikApp.saveCrashReport(this@MainActivity, report)
+                            (view?.parent as? ViewGroup)?.removeView(view)
+                            view?.destroy()
+                            webView = null
+                            showErrorState()
+                        } catch (_: Throwable) {
+                        }
+                        return true
                     }
                 }
 
@@ -368,7 +400,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            try {
+                val report = MasarikApp.buildCrashReport(this, "createConfiguredWebView", t)
+                MasarikApp.saveCrashReport(this, report)
+            } catch (_: Throwable) {
+            }
             null
         }
     }
