@@ -74,35 +74,6 @@ jobs:
       - name: Make Gradle Wrapper Executable
         run: chmod +x ./gradlew
 
-      - name: Restore Stable Native Android Wrapper from 331bc4d
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
-        run: |
-          set -euo pipefail
-          if ! git cat-file -e 331bc4d^{commit} 2>/dev/null; then
-            echo "Commit 331bc4d not found locally; fetching full history from origin..."
-            git fetch --unshallow origin 2>/dev/null || git fetch origin 2>/dev/null || true
-          fi
-          git cat-file -e 331bc4d^{commit}
-          echo "Restoring proven native Android files from commit 331bc4d..."
-          rm -rf app/
-          git checkout 331bc4d -- app/ build.gradle.kts settings.gradle.kts
-          if git cat-file -e 331bc4d:proguard-rules.pro 2>/dev/null; then
-            git checkout 331bc4d -- proguard-rules.pro
-          fi
-          if [ ! -f "app/google-services.json" ]; then
-            if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-              echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret..."
-              echo "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 -d > app/google-services.json
-            elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
-              echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON secret..."
-              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            fi
-          fi
-          echo "Native Android wrapper restored from commit 331bc4d."
-          git status --short -- app/ build.gradle.kts settings.gradle.kts proguard-rules.pro || true
-
       - name: Build Signed Release APK
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -167,7 +138,7 @@ jobs:
           NOTES_FILE="$(mktemp)"
           cat <<'EOF' > "$NOTES_FILE"
           الإصدار الرسمي من تطبيق **مسارك للسياحة** (`v1.0.1` - Build `2`).
-          - استعادة غلاف Android الأصلي المستقر والمثبت عمله دون انهيار من الالتزام `331bc4d` مع الحفاظ الكامل على أحدث تحديثات منصة الويب وFirebase وتسجيل الدخول بحساب Google.
+          - غلاف Android WebView نظيف ومستقر (`AppCompatActivity` + `Theme.AppCompat.Light.NoActionBar`) محمي بالكامل بكتل `try-catch` ومتوافق مع أجهزة Oppo / ColorOS.
           - بناء وتوقيع تلقائي للملف الرسمي `Masarik-Tourism.apk` وتحديثه داخل نفس الإصدار (`v1.0.1`).
           EOF
 
