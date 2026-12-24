@@ -7,6 +7,7 @@ import {
   EyeOff,
   Loader2,
   Lock,
+  Mail,
   Phone,
   ShieldAlert,
   ShieldCheck,
@@ -14,7 +15,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { AccountType } from '../types/travel';
+import { AccountType, TravelerProfile } from '../types/travel';
 import { useLanguage } from '../contexts/LanguageContext';
 import { digitsOnly, formatPhoneForDisplay, splitPassportName } from '../utils/travelerStore';
 import { getSavedClientPhone } from '../utils/deviceTrust';
@@ -24,14 +25,17 @@ import {
   consumeGoogleRedirectOutcome,
   findClientByGoogleCloud,
   isValidNumericPin,
+  isValidOptionalEmail,
   loginOrRegisterPhonePinCloud,
   normalizeNumericPin,
+  normalizeOptionalEmail,
   signInWithGoogleAuth,
   startSessionForGoogleClientCloud,
 } from '../utils/dualAuthService';
 import { detectEmbeddedWebView } from '../utils/googleAuthEnvironment';
 import { openCustomerServiceWhatsApp } from '../utils/communication';
 import { WhatsAppIcon } from './WhatsAppIcon';
+import { SixDigitPinInput } from './SixDigitPinInput';
 
 interface DualAuthCardProps {
   dir: 'rtl' | 'ltr';
@@ -80,6 +84,7 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [phone, setPhone] = useState(savedPhone);
+  const [email, setEmail] = useState('');
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [firstName, setFirstName] = useState('');
@@ -98,8 +103,10 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
   const [showForgotHelp, setShowForgotHelp] = useState(false);
   const [hideGoogleOption, setHideGoogleOption] = useState<boolean>(webViewInfo.isEmbedded);
 
-  // First-time Google onboarding state
+  // First-time / incomplete Google onboarding state
   const [pendingGoogleUser, setPendingGoogleUser] = useState<GoogleAuthUserSnapshot | null>(null);
+  const [pendingGoogleExistingProfile, setPendingGoogleExistingProfile] =
+    useState<TravelerProfile | null>(null);
   const [googlePhone, setGooglePhone] = useState(savedPhone);
   const [googlePin, setGooglePin] = useState('');
   const [showGooglePin, setShowGooglePin] = useState(false);
@@ -112,7 +119,11 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
     setError('');
     setInfoNotice('');
     const existing = await findClientByGoogleCloud(user.uid, user.email);
-    if (existing) {
+    const existingPhone = digitsOnly(existing?.phoneNormalized || existing?.phone || '', 20);
+    const hasCompletePhoneAndPin =
+      Boolean(existing) && /^[0-9]{8,20}$/.test(existingPhone) && Boolean(existing?.pinHash);
+
+    if (existing && hasCompletePhoneAndPin) {
       await startSessionForGoogleClientCloud(existing, user);
       onClearSessionExpiredAlert?.();
       onClearMagicLinkFeedback?.();
@@ -121,16 +132,25 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
     }
 
     const split = splitPassportName(user.displayName || '');
-    setGoogleFirstName(split.firstName || '');
-    setGoogleLastName(split.lastName || '');
-    setGooglePhone(savedPhone || '');
+    setPendingGoogleExistingProfile(existing || null);
+    setGoogleFirstName(existing?.firstName || split.firstName || '');
+    setGoogleLastName(existing?.lastName || split.lastName || '');
+    setGoogleAccountType(existing?.accountType || 'individual');
+    setGoogleCompanyName(existing?.companyName || '');
+    setGooglePhone(existingPhone || savedPhone || '');
     setGooglePin('');
+    setShowGooglePin(false);
     setPendingGoogleUser(user);
     setInfoNotice(
-      t(
-        'مرحباً بك! خطوة واحدة أخيرة: أدخل رقم الواتساب ورقماً سرياً (أرقام فقط) لربط حساب Google الخاص بك.',
-        'Welcome! One quick final step: enter your WhatsApp number and a numeric PIN to link your Google account.'
-      )
+      existing
+        ? t(
+            'تم العثور على حسابك السابق بنجاح! يرجى تأكيد رقم الواتساب وتعيين رقم سري من 6 أرقام لربطه ودخولك من تطبيق الأندرويد أيضاً.',
+            'We found your existing account! Please confirm your WhatsApp number and set a 6-digit PIN to link it for Android app login too.'
+          )
+        : t(
+            'مرحباً بك! خطوة واحدة إجبارية لإكمال حسابك: أدخل رقم الواتساب ورقماً سرياً من 6 أرقام لتتمكن من الدخول عبر تطبيق الأندرويد أيضاً.',
+            'Welcome! One required step to complete your account: enter your WhatsApp number and a 6-digit PIN so you can also sign in on the Android app.'
+          )
     );
   };
 
@@ -216,11 +236,12 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
     setError('');
     setInfoNotice('');
 
-    if (!isValidNumericPin(googlePin)) {
+    const cleanGooglePin = normalizeNumericPin(googlePin);
+    if (!isValidNumericPin(cleanGooglePin)) {
       setError(
         t(
-          'يجب أن يتكون الرقم السري (PIN) من 4 إلى 8 أرقام فقط.',
-          'Your numeric PIN must be 4 to 8 digits.'
+          'يرجى إدخال جميع الأرقام الستة للرقم السري (6 أرقام بالضبط).',
+          'Please enter all 6 digits for your numeric PIN.'
         )
       );
       return;
@@ -231,17 +252,19 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
       const res = await completeGoogleOnboardingCloud({
         googleUser: pendingGoogleUser,
         rawPhone: googlePhone,
-        pin: googlePin,
+        pin: cleanGooglePin,
         firstName: googleFirstName,
         lastName: googleLastName,
         accountType: googleAccountType,
         companyName: googleCompanyName,
+        existingProfile: pendingGoogleExistingProfile,
       });
       if (!res.ok) {
         setError(res.error || t('تعذر إكمال بيانات الحساب.', 'Could not complete profile setup.'));
         return;
       }
       setPendingGoogleUser(null);
+      setPendingGoogleExistingProfile(null);
       onClearSessionExpiredAlert?.();
       onClearMagicLinkFeedback?.();
       onAuthenticated();
@@ -262,8 +285,19 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
     if (!isValidNumericPin(cleanPin)) {
       setError(
         t(
-          'يرجى إدخال رقم سري مكون من 4 إلى 8 أرقام فقط.',
-          'Please enter a numeric PIN (4 to 8 digits).'
+          'يرجى إدخال جميع الأرقام الستة للرقم السري (6 أرقام بالضبط).',
+          'Please enter all 6 digits for your numeric PIN.'
+        )
+      );
+      return;
+    }
+
+    const cleanEmail = mode === 'register' ? normalizeOptionalEmail(email) : '';
+    if (mode === 'register' && !isValidOptionalEmail(cleanEmail)) {
+      setError(
+        t(
+          'يرجى إدخال بريد إلكتروني صحيح أو ترك الحقل فارغاً.',
+          'Please enter a valid email address or leave it blank.'
         )
       );
       return;
@@ -275,6 +309,7 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
         mode,
         rawPhone: phone,
         pin: cleanPin,
+        email: mode === 'register' ? cleanEmail : undefined,
         firstName,
         lastName,
         accountType,
@@ -286,8 +321,8 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
           setMode('register');
           setInfoNotice(
             t(
-              'هذا الرقم غير مسجل بعد — أدخل اسمك لإنشاء وتفعيل حسابك فوراً بدون كود تحقق!',
-              'This phone number is new — enter your name to create and activate your account immediately with no OTP!'
+              'هذا الرقم غير مسجل بعد — أدخل اسمك (والبريد الإلكتروني اختيارياً) لإنشاء وتفعيل حسابك فوراً بدون كود تحقق!',
+              'This phone number is new — enter your name (and optional email) to create and activate your account immediately with no OTP!'
             )
           );
           return;
@@ -418,6 +453,7 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
                   type="button"
                   onClick={() => {
                     setPendingGoogleUser(null);
+                    setPendingGoogleExistingProfile(null);
                     setError('');
                     setInfoNotice('');
                   }}
@@ -529,7 +565,7 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <label className="block text-xs font-bold text-[#0F2438]">
-                    {t('الرقم السري للحساب (أرقام فقط 4-8)', 'Numeric PIN (4-8 digits)')}{' '}
+                    {t('الرقم السري للحساب (6 أرقام إجبارية)', 'Numeric PIN (exact 6 digits)')}{' '}
                     <span className="text-red-500">*</span>
                   </label>
                   <button
@@ -541,30 +577,26 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
                     <span>{showGooglePin ? t('إخفاء', 'Hide') : t('إظهار', 'Show')}</span>
                   </button>
                 </div>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-                  <input
-                    type={showGooglePin ? 'text' : 'password'}
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    required
-                    minLength={4}
-                    maxLength={8}
-                    dir="ltr"
-                    value={googlePin}
-                    onChange={(e) => setGooglePin(normalizeNumericPin(e.target.value))}
-                    placeholder="••••••"
-                    className="w-full ps-10 pe-11 py-3 rounded-xl border border-slate-300 text-sm font-black tracking-[0.25em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowGooglePin((v) => !v)}
-                    className="p-2 text-slate-500 hover:text-[#0F2438] absolute top-1/2 -translate-y-1/2 end-1.5 cursor-pointer"
-                    aria-label={showGooglePin ? t('إخفاء الرقم السري', 'Hide PIN') : t('إظهار الرقم السري', 'Show PIN')}
-                  >
-                    {showGooglePin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
+                <SixDigitPinInput
+                  value={googlePin}
+                  onChange={setGooglePin}
+                  showDigits={showGooglePin}
+                  onToggleShow={() => setShowGooglePin((v) => !v)}
+                  showToggle={false}
+                  showLabel={t('إظهار', 'Show')}
+                  hideLabel={t('إخفاء', 'Hide')}
+                  disabled={isSubmitting}
+                  idPrefix="google-pin"
+                  testId="google-pin-input"
+                  ariaLabel={t('الرقم السري المكون من 6 أرقام', '6-digit numeric PIN')}
+                  hasError={Boolean(error && googlePin.length !== 6)}
+                />
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  {t(
+                    'ستستخدم رقم الهاتف والرقم السري من 6 أرقام للدخول السريع عبر تطبيق الأندرويد أيضاً.',
+                    'You will use this phone number and 6-digit PIN to sign in quickly on the Android app as well.'
+                  )}
+                </p>
               </div>
 
               {error && (
@@ -575,7 +607,7 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
 
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || googlePin.length !== 6}
                 className="w-full min-h-[48px] py-3 px-4 bg-[#0F2438] hover:bg-[#163B65] disabled:opacity-60 text-[#E5C887] rounded-xl text-xs sm:text-sm font-black transition cursor-pointer shadow-xs flex items-center justify-center gap-2"
               >
                 {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -786,48 +818,73 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
                     </div>
                   </div>
 
+                  {mode === 'register' && (
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-xs font-bold text-[#0F2438]">
+                          {t('البريد الإلكتروني (اختياري)', 'Email Address (Optional)')}
+                        </label>
+                        <span className="text-[10.5px] font-semibold text-slate-500">
+                          {t('لربط حساب Google تلقائياً', 'For auto Google linking')}
+                        </span>
+                      </div>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                        <input
+                          type="email"
+                          dir="ltr"
+                          autoComplete="email"
+                          data-testid="auth-email-input"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="name@gmail.com"
+                          className="w-full ps-10 pe-3.5 py-3 rounded-xl border border-slate-300 text-sm font-medium text-[#0F2438] focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
                       <label className="block text-xs font-bold text-[#0F2438]">
                         {mode === 'register'
-                          ? t('اختر رقماً سرياً (4 إلى 8 أرقام فقط)', 'Choose Numeric PIN (4-8 digits)')
-                          : t('الرقم السري (أرقام فقط)', 'Numeric PIN')}{' '}
+                          ? t('الرقم السري (6 أرقام إجبارية)', '6-Digit Numeric PIN')
+                          : t('الرقم السري (6 أرقام)', '6-Digit Numeric PIN')}{' '}
                         <span className="text-red-500">*</span>
                       </label>
                       <button
                         type="button"
                         onClick={() => setShowPin((v) => !v)}
+                        data-testid="auth-pin-toggle-eye"
                         className="text-[11px] font-bold text-[#0284C7] hover:underline flex items-center gap-1 cursor-pointer"
                       >
                         {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                         <span>{showPin ? t('إخفاء', 'Hide') : t('إظهار', 'Show')}</span>
                       </button>
                     </div>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-                      <input
-                        type={showPin ? 'text' : 'password'}
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        required
-                        minLength={4}
-                        maxLength={8}
-                        dir="ltr"
-                        data-testid="auth-pin-input"
-                        value={pin}
-                        onChange={(e) => setPin(normalizeNumericPin(e.target.value))}
-                        placeholder="••••••"
-                        className="w-full ps-10 pe-11 py-3 rounded-xl border border-slate-300 text-sm font-black tracking-[0.25em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPin((v) => !v)}
-                        data-testid="auth-pin-toggle-eye"
-                        className="p-2 text-slate-500 hover:text-[#0F2438] absolute top-1/2 -translate-y-1/2 end-1.5 cursor-pointer"
-                        aria-label={showPin ? t('إخفاء الرقم السري', 'Hide PIN') : t('إظهار الرقم السري', 'Show PIN')}
-                      >
-                        {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
+                    <SixDigitPinInput
+                      value={pin}
+                      onChange={setPin}
+                      showDigits={showPin}
+                      onToggleShow={() => setShowPin((v) => !v)}
+                      showToggle={false}
+                      showLabel={t('إظهار', 'Show')}
+                      hideLabel={t('إخفاء', 'Hide')}
+                      disabled={isSubmitting || isGoogleLoading}
+                      idPrefix="auth-pin"
+                      testId="auth-pin-input"
+                      ariaLabel={t('الرقم السري المكون من 6 أرقام', '6-digit numeric PIN')}
+                      hasError={Boolean(error && pin.length !== 6)}
+                    />
+                    <div className="flex items-center justify-between text-[10.5px] font-semibold mt-1.5 px-0.5">
+                      <span className={pin.length === 6 ? 'text-emerald-700' : 'text-slate-500'}>
+                        {pin.length === 6
+                          ? t('تم إدخال 6 أرقام ✓', '6 digits entered ✓')
+                          : t(
+                              `أدخل 6 أرقام بالضبط (${pin.length}/6)`,
+                              `Enter exactly 6 digits (${pin.length}/6)`
+                            )}
+                      </span>
                     </div>
                   </div>
 
@@ -839,7 +896,7 @@ export const DualAuthCard: React.FC<DualAuthCardProps> = ({
 
                   <button
                     type="submit"
-                    disabled={isSubmitting || isGoogleLoading}
+                    disabled={isSubmitting || isGoogleLoading || pin.length !== 6}
                     data-testid="auth-phone-pin-submit"
                     className="w-full min-h-[48px] py-3 px-4 bg-[#0F2438] hover:bg-[#163B65] disabled:opacity-60 text-[#E5C887] rounded-xl text-xs sm:text-sm font-black transition cursor-pointer shadow-xs flex items-center justify-center gap-2"
                   >

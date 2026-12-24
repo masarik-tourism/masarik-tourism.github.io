@@ -19,6 +19,26 @@
           "maxLength": 20,
           "pattern": "^[0-9]{8,20}$"
         },
+        "email": {
+          "type": "string",
+          "description": "Optional lowercased email address used for automatic Google account linking and merging.",
+          "maxLength": 160
+        },
+        "googleUid": {
+          "type": "string",
+          "description": "Linked Firebase Auth Google UID for single-click web sign-in.",
+          "maxLength": 128
+        },
+        "googlePhotoUrl": {
+          "type": "string",
+          "description": "HTTPS Google profile photo URL.",
+          "maxLength": 4096
+        },
+        "authProvider": {
+          "type": "string",
+          "description": "Primary authentication provider state.",
+          "enum": ["phone_pin", "google", "google_and_phone"]
+        },
         "orderCode": {
           "type": "string",
           "description": "Deterministic non-PII order code for quick order status lookup (e.g. MSK-5002428).",

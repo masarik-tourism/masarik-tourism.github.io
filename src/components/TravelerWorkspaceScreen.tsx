@@ -88,6 +88,7 @@ import {
   isValidNumericPin,
   normalizeNumericPin,
 } from '../utils/dualAuthService';
+import { SixDigitPinInput } from './SixDigitPinInput';
 import {
   hasClientActiveOrder,
   isClientOrderCompleted,
@@ -705,8 +706,8 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
     if (hasExistingPin && !isValidNumericPin(cleanCurrent)) {
       setChangePinError(
         t(
-          'يرجى إدخال الرقم السري الحالي (4 إلى 8 أرقام).',
-          'Please enter your current numeric PIN (4-8 digits).'
+          'يرجى إدخال الرقم السري الحالي (6 أرقام بالضبط).',
+          'Please enter your current numeric PIN (exactly 6 digits).'
         )
       );
       return;
@@ -715,8 +716,8 @@ export const TravelerWorkspaceScreen: React.FC<TravelerWorkspaceScreenProps> = (
     if (!isValidNumericPin(cleanNew)) {
       setChangePinError(
         t(
-          'يجب أن يتكون الرقم السري الجديد من 4 إلى 8 أرقام فقط.',
-          'New numeric PIN must be 4 to 8 digits.'
+          'يجب أن يتكون الرقم السري الجديد من 6 أرقام بالضبط.',
+          'New numeric PIN must be exactly 6 digits.'
         )
       );
       return;
@@ -3894,8 +3895,8 @@ Please advise on the next steps for my application.`
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-bold text-[#0F2438]">
                       {activeTraveler.pinHash
-                        ? t('تحديث الرقم السري مباشرة بدون كود OTP', 'Update your numeric PIN directly (no OTP)')
-                        : t('أنشئ رقماً سرياً (4-8 أرقام) لتسهيل دخولك', 'Create a 4-8 digit numeric PIN')}
+                        ? t('تحديث الرقم السري (6 أرقام) مباشرة بدون كود OTP', 'Update your 6-digit PIN directly (no OTP)')
+                        : t('أنشئ رقماً سرياً (6 أرقام) لتسهيل دخولك', 'Create a 6-digit numeric PIN')}
                     </span>
                     <button
                       type="button"
@@ -3908,47 +3909,51 @@ Please advise on the next steps for my application.`
                   </div>
 
                   {activeTraveler.pinHash && (
-                    <input
-                      type={showChangePins ? 'text' : 'password'}
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={8}
-                      dir="ltr"
-                      required
-                      value={changePinOtpInput}
-                      onChange={(e) => setChangePinOtpInput(normalizeNumericPin(e.target.value))}
-                      placeholder={t('الرقم السري الحالي', 'Current numeric PIN')}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center text-sm font-black tracking-[0.25em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
-                    />
+                    <div className="space-y-1">
+                      <label className="block text-[11px] font-bold text-slate-600">
+                        {t('الرقم السري الحالي (6 أرقام)', 'Current 6-digit PIN')}
+                      </label>
+                      <SixDigitPinInput
+                        value={changePinOtpInput}
+                        onChange={setChangePinOtpInput}
+                        showDigits={showChangePins}
+                        compact
+                        idPrefix="change-pin-current"
+                        testId="change-pin-current-input"
+                        ariaLabel={t('الرقم السري الحالي', 'Current numeric PIN')}
+                      />
+                    </div>
                   )}
 
-                  <input
-                    type={showChangePins ? 'text' : 'password'}
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    minLength={4}
-                    maxLength={8}
-                    dir="ltr"
-                    required
-                    value={changePinNewInput}
-                    onChange={(e) => setChangePinNewInput(normalizeNumericPin(e.target.value))}
-                    placeholder={t('الرقم السري الجديد (4 إلى 8 أرقام)', 'New numeric PIN (4-8 digits)')}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center text-sm font-black tracking-[0.25em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
-                  />
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold text-slate-600">
+                      {t('الرقم السري الجديد (6 أرقام)', 'New 6-digit PIN')}
+                    </label>
+                    <SixDigitPinInput
+                      value={changePinNewInput}
+                      onChange={setChangePinNewInput}
+                      showDigits={showChangePins}
+                      compact
+                      idPrefix="change-pin-new"
+                      testId="change-pin-new-input"
+                      ariaLabel={t('الرقم السري الجديد', 'New numeric PIN')}
+                    />
+                  </div>
 
-                  <input
-                    type={showChangePins ? 'text' : 'password'}
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    minLength={4}
-                    maxLength={8}
-                    dir="ltr"
-                    required
-                    value={changePinConfirmInput}
-                    onChange={(e) => setChangePinConfirmInput(normalizeNumericPin(e.target.value))}
-                    placeholder={t('تأكيد الرقم السري الجديد', 'Confirm new numeric PIN')}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center text-sm font-black tracking-[0.25em] text-[#0F2438] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
-                  />
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold text-slate-600">
+                      {t('تأكيد الرقم السري الجديد (6 أرقام)', 'Confirm new 6-digit PIN')}
+                    </label>
+                    <SixDigitPinInput
+                      value={changePinConfirmInput}
+                      onChange={setChangePinConfirmInput}
+                      showDigits={showChangePins}
+                      compact
+                      idPrefix="change-pin-confirm"
+                      testId="change-pin-confirm-input"
+                      ariaLabel={t('تأكيد الرقم السري الجديد', 'Confirm new numeric PIN')}
+                    />
+                  </div>
 
                   {changePinError && (
                     <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-[11px] font-bold text-red-800">
@@ -3959,7 +3964,12 @@ Please advise on the next steps for my application.`
                   <div className="flex items-center gap-2">
                     <button
                       type="submit"
-                      disabled={isProcessingChangePin}
+                      disabled={
+                        isProcessingChangePin ||
+                        (Boolean(activeTraveler.pinHash) && changePinOtpInput.length !== 6) ||
+                        changePinNewInput.length !== 6 ||
+                        changePinConfirmInput.length !== 6
+                      }
                       className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-[#0F2438] hover:bg-[#163B65] text-[#E5C887] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
                       {isProcessingChangePin && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

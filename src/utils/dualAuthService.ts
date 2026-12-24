@@ -46,12 +46,22 @@ export interface GoogleAuthUserSnapshot {
 }
 
 export function normalizeNumericPin(rawPin: string): string {
-  return normalizeArabicDigits(rawPin).replace(/\D/g, '').slice(0, 8);
+  return normalizeArabicDigits(rawPin).replace(/\D/g, '').slice(0, 6);
 }
 
 export function isValidNumericPin(rawPin: string): boolean {
   const clean = normalizeNumericPin(rawPin);
-  return /^\d{4,8}$/.test(clean);
+  return /^\d{6}$/.test(clean);
+}
+
+export function normalizeOptionalEmail(rawEmail?: string): string {
+  return String(rawEmail || '').trim().toLowerCase().slice(0, 160);
+}
+
+export function isValidOptionalEmail(rawEmail?: string): boolean {
+  const clean = normalizeOptionalEmail(rawEmail);
+  if (!clean) return true;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean);
 }
 
 function saveProfileToLocalCache(profile: TravelerProfile): void {
@@ -217,18 +227,22 @@ export async function findClientByGoogleCloud(
   googleUid: string,
   email?: string
 ): Promise<TravelerProfile | null> {
-  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanEmail = normalizeOptionalEmail(email);
 
-  // Check local cache first for snappy UX
-  const localAll = Object.values(getAllTravelers());
-  const localMatch = localAll.find(
-    (p) =>
-      (googleUid && p.googleUid === googleUid) ||
-      (cleanEmail && String(p.email || '').trim().toLowerCase() === cleanEmail)
-  );
-  if (localMatch) return localMatch;
-
+  // Check Firestore FIRST by matching email (then googleUid) so existing orders/docs/PIN are always fresh
   try {
+    if (cleanEmail) {
+      const emailSnap = await getDocs(
+        query(collection(db, 'clients'), where('email', '==', cleanEmail), limit(1))
+      );
+      if (!emailSnap.empty) {
+        const docSnap = emailSnap.docs[0];
+        const data = docSnap.data() as TravelerProfile;
+        const phone = normalizePhone(data.phoneNormalized || data.phone || docSnap.id);
+        return { ...data, phone, phoneNormalized: phone, email: cleanEmail };
+      }
+    }
+
     if (googleUid) {
       const uidSnap = await getDocs(
         query(collection(db, 'clients'), where('googleUid', '==', googleUid), limit(1))
@@ -240,23 +254,19 @@ export async function findClientByGoogleCloud(
         return { ...data, phone, phoneNormalized: phone };
       }
     }
-
-    if (cleanEmail) {
-      const emailSnap = await getDocs(
-        query(collection(db, 'clients'), where('email', '==', cleanEmail), limit(1))
-      );
-      if (!emailSnap.empty) {
-        const docSnap = emailSnap.docs[0];
-        const data = docSnap.data() as TravelerProfile;
-        const phone = normalizePhone(data.phoneNormalized || data.phone || docSnap.id);
-        return { ...data, phone, phoneNormalized: phone };
-      }
-    }
   } catch {
-    // Allow graceful fallback to onboarding step
+    // Allow graceful fallback to local cache / onboarding step
   }
 
-  return null;
+  // Offline / fallback check against local cache (email first, then googleUid)
+  const localAll = Object.values(getAllTravelers());
+  const localMatch =
+    (cleanEmail
+      ? localAll.find((p) => normalizeOptionalEmail(p.email) === cleanEmail)
+      : undefined) ||
+    (googleUid ? localAll.find((p) => p.googleUid === googleUid) : undefined);
+
+  return localMatch || null;
 }
 
 export async function startSessionForGoogleClientCloud(
@@ -301,6 +311,7 @@ export async function completeGoogleOnboardingCloud(params: {
   lastName?: string;
   accountType?: AccountType;
   companyName?: string;
+  existingProfile?: TravelerProfile | null;
 }): Promise<{ ok: boolean; profile?: TravelerProfile; error?: string }> {
   const phone = normalizePhone(params.rawPhone);
   const cleanPin = normalizeNumericPin(params.pin);
@@ -311,7 +322,7 @@ export async function completeGoogleOnboardingCloud(params: {
   if (!isValidNumericPin(cleanPin)) {
     return {
       ok: false,
-      error: 'يجب أن يتكون الرقم السري (PIN) من 4 إلى 8 أرقام فقط.',
+      error: 'يجب أن يتكون الرقم السري (PIN) من 6 أرقام بالضبط.',
     };
   }
 
@@ -326,6 +337,11 @@ export async function completeGoogleOnboardingCloud(params: {
     }
   } catch {
     // Proceed with local data if offline
+  }
+
+  // Merge existing matched profile (e.g., found by Google email without PIN) without duplicating orders/docs
+  if (!existing && params.existingProfile) {
+    existing = params.existingProfile;
   }
 
   // Prevent accidentally hijacking a different Google account already bound to this phone
@@ -396,6 +412,7 @@ export async function loginOrRegisterPhonePinCloud(params: {
   mode: 'login' | 'register';
   rawPhone: string;
   pin: string;
+  email?: string;
   firstName?: string;
   lastName?: string;
   accountType?: AccountType;
@@ -409,6 +426,7 @@ export async function loginOrRegisterPhonePinCloud(params: {
 }> {
   const phone = normalizePhone(params.rawPhone);
   const cleanPin = normalizeNumericPin(params.pin);
+  const cleanEmail = normalizeOptionalEmail(params.email);
 
   if (!/^[0-9]{8,20}$/.test(phone)) {
     return { ok: false, error: 'يرجى إدخال رقم واتساب صحيح (8 أرقام على الأقل).' };
@@ -416,7 +434,13 @@ export async function loginOrRegisterPhonePinCloud(params: {
   if (!isValidNumericPin(cleanPin)) {
     return {
       ok: false,
-      error: 'يجب أن يتكون الرقم السري (PIN) من 4 إلى 8 أرقام فقط.',
+      error: 'يجب أن يتكون الرقم السري (PIN) من 6 أرقام بالضبط.',
+    };
+  }
+  if (!isValidOptionalEmail(cleanEmail)) {
+    return {
+      ok: false,
+      error: 'يرجى إدخال بريد إلكتروني صحيح أو ترك الحقل فارغاً.',
     };
   }
 
@@ -452,6 +476,7 @@ export async function loginOrRegisterPhonePinCloud(params: {
       ...existing,
       phone,
       phoneNormalized: phone,
+      ...(cleanEmail && !existing.email ? { email: cleanEmail } : {}),
       pinHash: existing.pinHash || hashClientPin(phone, cleanPin),
       pinUpdatedAt: existing.pinHash ? existing.pinUpdatedAt : nowIso,
       authProvider: existing.googleUid
@@ -497,6 +522,28 @@ export async function loginOrRegisterPhonePinCloud(params: {
     return { ok: false, error: 'يرجى إدخال الاسم الأول على الأقل.' };
   }
 
+  if (cleanEmail) {
+    try {
+      const dupEmailSnap = await getDocs(
+        query(collection(db, 'clients'), where('email', '==', cleanEmail), limit(1))
+      );
+      if (!dupEmailSnap.empty) {
+        const dupDoc = dupEmailSnap.docs[0];
+        const dupData = dupDoc.data() as TravelerProfile;
+        const dupPhone = normalizePhone(dupData.phoneNormalized || dupData.phone || dupDoc.id);
+        if (dupPhone && dupPhone !== phone) {
+          return {
+            ok: false,
+            error:
+              'هذا البريد الإلكتروني مرتبط بحساب آخر بالفعل. يرجى تسجيل الدخول بحساب Google أو برقم الهاتف المسجل به.',
+          };
+        }
+      }
+    } catch {
+      // Allow registration if temporarily offline
+    }
+  }
+
   const combinedName =
     `${cleanFirst} ${cleanLast}`.trim() ||
     cleanCompany ||
@@ -505,6 +552,7 @@ export async function loginOrRegisterPhonePinCloud(params: {
   const created: TravelerProfile = {
     phone,
     phoneNormalized: phone,
+    ...(cleanEmail ? { email: cleanEmail } : {}),
     orderCode: buildOrderCodeFromPhone(phone),
     accountType,
     ...(cleanCompany ? { companyName: cleanCompany } : {}),
@@ -555,7 +603,7 @@ export async function changeClientPinDirectCloud(params: {
   if (!isValidNumericPin(cleanNew)) {
     return {
       ok: false,
-      error: 'يجب أن يتكون الرقم السري الجديد من 4 إلى 8 أرقام فقط.',
+      error: 'يجب أن يتكون الرقم السري الجديد من 6 أرقام بالضبط.',
     };
   }
 

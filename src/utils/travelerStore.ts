@@ -849,6 +849,27 @@ function sanitizeClientForFirestore(profile: TravelerProfile): Record<string, un
     notifications: safeNotifications,
   };
 
+  if (profile.email) {
+    const cleanEmail = String(profile.email).trim().toLowerCase().slice(0, 160);
+    if (cleanEmail && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      payload.email = cleanEmail;
+    }
+  }
+  if (profile.googleUid) {
+    payload.googleUid = String(profile.googleUid).trim().slice(0, 128);
+  }
+  if (profile.googlePhotoUrl) {
+    const cleanPhoto = String(profile.googlePhotoUrl).trim().slice(0, 4096);
+    if (cleanPhoto.startsWith('https://')) {
+      payload.googlePhotoUrl = cleanPhoto;
+    }
+  }
+  if (
+    profile.authProvider &&
+    ['phone_pin', 'google', 'google_and_phone'].includes(profile.authProvider)
+  ) {
+    payload.authProvider = profile.authProvider;
+  }
   if (profile.pinHash && /^[a-f0-9]{64}$/.test(profile.pinHash)) {
     payload.pinHash = profile.pinHash;
   }
@@ -1101,6 +1122,14 @@ function mergeCloudClientWithLocal(
         ? cloudData.activatedByAdmin
         : localExisting?.activatedByAdmin,
     adminBypassOtpAt: cloudData.adminBypassOtpAt || localExisting?.adminBypassOtpAt,
+    email: cloudData.email
+      ? String(cloudData.email).trim().toLowerCase()
+      : localExisting?.email
+      ? String(localExisting.email).trim().toLowerCase()
+      : undefined,
+    googleUid: cloudData.googleUid || localExisting?.googleUid || undefined,
+    googlePhotoUrl: cloudData.googlePhotoUrl || localExisting?.googlePhotoUrl || undefined,
+    authProvider: cloudData.authProvider || localExisting?.authProvider || undefined,
     pinHash: cloudData.pinHash || localExisting?.pinHash || undefined,
     pinUpdatedAt: cloudData.pinUpdatedAt || localExisting?.pinUpdatedAt || undefined,
     trustedDevices: Array.isArray(cloudData.trustedDevices)
@@ -2070,13 +2099,13 @@ export async function loginWithTrustedDevicePinCloud(
 }> {
   const phone = normalizePhone(rawPhone);
   const cleanPin = normalizeArabicDigits(enteredPin).replace(/\D/g, '');
-  if (!/^[0-9]{8,20}$/.test(phone) || cleanPin.length < 4 || cleanPin.length > 8) {
+  if (!/^[0-9]{8,20}$/.test(phone) || !/^\d{6}$/.test(cleanPin)) {
     return {
       ok: false,
       error:
         lang === 'en'
-          ? 'Please enter your valid phone number and numeric PIN (4-8 digits).'
-          : 'يرجى إدخال رقم الواتساب والرقم السري (4 إلى 8 أرقام).',
+          ? 'Please enter your valid phone number and exact 6-digit numeric PIN.'
+          : 'يرجى إدخال رقم الواتساب والرقم السري المكون من 6 أرقام بالضبط.',
     };
   }
 
