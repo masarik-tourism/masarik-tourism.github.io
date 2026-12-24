@@ -138,7 +138,7 @@ jobs:
           NOTES_FILE="$(mktemp)"
           cat <<'EOF' > "$NOTES_FILE"
           الإصدار الرسمي من تطبيق **مسارك للسياحة** (`v1.0.1` - Build `2`).
-          - غلاف Android WebView نظيف ومستقر (`AppCompatActivity` + `Theme.AppCompat.Light.NoActionBar`) محمي بالكامل بكتل `try-catch` ومتوافق مع أجهزة Oppo / ColorOS.
+          - إعادة بناء غلاف Android بلغة Java نقية 100% بدون أي مكتبات خارجية (بدون Firebase أو Compose أو AndroidX Startup Providers) لتفادي أي انهيار قبل فتح التطبيق على أجهزة Oppo / ColorOS، مع شاشة تشخيص أخطاء معزولة وحماية WebView.
           - بناء وتوقيع تلقائي للملف الرسمي `Masarik-Tourism.apk` وتحديثه داخل نفس الإصدار (`v1.0.1`).
           EOF
 

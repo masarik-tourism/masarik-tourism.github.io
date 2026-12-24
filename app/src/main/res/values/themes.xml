@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MasarikTourism" parent="Theme.AppCompat.Light.NoActionBar">
+    <style name="Theme.MasarikTourism" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/white</item>
         <item name="android:statusBarColor">@color/masarik_navy_dark</item>
         <item name="android:navigationBarColor">@color/white</item>
