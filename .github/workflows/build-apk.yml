@@ -80,6 +80,10 @@ jobs:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           set -euo pipefail
+          if ! git cat-file -e 331bc4d^{commit} 2>/dev/null; then
+            echo "Commit 331bc4d not found locally; fetching full history from origin..."
+            git fetch --unshallow origin 2>/dev/null || git fetch origin 2>/dev/null || true
+          fi
           git cat-file -e 331bc4d^{commit}
           echo "Restoring proven native Android files from commit 331bc4d..."
           rm -rf app/
