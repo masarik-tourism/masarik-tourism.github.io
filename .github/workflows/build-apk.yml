@@ -74,6 +74,31 @@ jobs:
       - name: Make Gradle Wrapper Executable
         run: chmod +x ./gradlew
 
+      - name: Restore Stable Native Android Wrapper from 331bc4d
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          git cat-file -e 331bc4d^{commit}
+          echo "Restoring proven native Android files from commit 331bc4d..."
+          rm -rf app/
+          git checkout 331bc4d -- app/ build.gradle.kts settings.gradle.kts
+          if git cat-file -e 331bc4d:proguard-rules.pro 2>/dev/null; then
+            git checkout 331bc4d -- proguard-rules.pro
+          fi
+          if [ ! -f "app/google-services.json" ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret..."
+              echo "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 -d > app/google-services.json
+            elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON secret..."
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            fi
+          fi
+          echo "Native Android wrapper restored from commit 331bc4d."
+          git status --short -- app/ build.gradle.kts settings.gradle.kts proguard-rules.pro || true
+
       - name: Build Signed Release APK
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -138,8 +163,7 @@ jobs:
           NOTES_FILE="$(mktemp)"
           cat <<'EOF' > "$NOTES_FILE"
           الإصدار الرسمي من تطبيق **مسارك للسياحة** (`v1.0.1` - Build `2`).
-          - واجهة Android أصلية خفيفة ومستقرة (`AppCompatActivity` + `WebView` + `Theme.AppCompat.NoActionBar`) متوافقة مع أجهزة Oppo / ColorOS وأنظمة Android 12–15 بدون تبعيات Firebase الأصلية المسببة للانهيار.
-          - استمرار الاتصال الآمن بـ Firebase (`masarik-tourism`) مباشرة عبر حزمة الويب الرسمية مع دعم كامل للإشعارات المحلية عبر `AndroidBridge`.
+          - استعادة غلاف Android الأصلي المستقر والمثبت عمله دون انهيار من الالتزام `331bc4d` مع الحفاظ الكامل على أحدث تحديثات منصة الويب وFirebase وتسجيل الدخول بحساب Google.
           - بناء وتوقيع تلقائي للملف الرسمي `Masarik-Tourism.apk` وتحديثه داخل نفس الإصدار (`v1.0.1`).
           EOF
 
